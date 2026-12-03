@@ -115,8 +115,9 @@ def _side_kind(key, stores):
     kinds = set()
     for k in prefix.split("+"):
         s = corpora.settings(stores[k])
-        kinds.add("holding" if base in s["holding_spaces"]
-                  else "ledger" if base in s["ledger_surfaces"] else "durable")
+        # The write gate's order: a name listed as both a ledger and a holding space is a ledger.
+        kinds.add("ledger" if base in s["ledger_surfaces"]
+                  else "holding" if base in s["holding_spaces"] else "durable")
     return kinds.pop() if len(kinds) == 1 else "mixed"
 
 

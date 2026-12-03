@@ -138,13 +138,17 @@ def roles(root: Path) -> dict[str, str]:
     s = corpora.settings(root)
     out = {}
     for p in corpus.md_files(root):
-        try:
-            key = p.relative_to(root).as_posix()
-        except ValueError:
-            key = p.as_posix()
-        out[key] = ("index" if p.name in s["index_files"] else "ledger" if p.name in s["ledger_surfaces"]
-                    else "holding" if p.name in s["holding_spaces"] else "durable")
+        out[_key(p, root)] = ("index" if p.name in s["index_files"] else "ledger" if p.name in s["ledger_surfaces"]
+                              else "holding" if p.name in s["holding_spaces"] else "durable")
     return out
+
+
+def _key(p: Path, root: Path) -> str:
+    """A file's key in `roles`: relative to `root` when under it, else absolute."""
+    try:
+        return p.relative_to(root).as_posix()
+    except ValueError:
+        return p.as_posix()
 
 
 def _roles(rest):
@@ -166,13 +170,20 @@ def _roles(rest):
     got = roles(root)
     if as_json:
         roots = corpora.roots_of(root)
+        # Only markdown the store would read were it a plain file: a declared CSV or an
+        # excluded file is not corpus, so a caller treating `skipped` as corpus stays right.
+        skipped = sorted(_key(p, root) for r in roots for p, _why in corpus.skipped_files(r)
+                         if p.suffix == ".md" and not corpora.excluded_file(r, p))
         print(json.dumps({
             "version": ROLES_VERSION, "root": str(root),
             # False when a manifest at or above the directory asked about is ignored, so the
             # roles are the defaults' and not what that manifest says.
             "trusted": note is None,
             "roots": [str(r) for r in roots],
-            "skipped": sorted(str(p) for r in roots for p, _why in corpus.skipped_files(r)),
+            "skipped": skipped,
+            # False when a walk stopped at its file or byte bound, so `files` is a prefix;
+            # `skipped` comes from an unbounded walk and is whole either way.
+            "complete": not any((Path(r), "*.md") in corpus.BOUNDED for r in roots),
             "files": got}, indent=2, sort_keys=True))
     else:
         for key, role in sorted(got.items()):

@@ -15,6 +15,7 @@ import cites  # noqa: E402
 import claims  # noqa: E402
 import corpora  # noqa: E402
 import corpus  # noqa: E402
+import fsio  # noqa: E402
 import gate  # noqa: E402
 import hosts  # noqa: E402
 import ledger  # noqa: E402
@@ -22,7 +23,7 @@ import manifest  # noqa: E402
 import paths  # noqa: E402
 import scaffold  # noqa: E402
 import trust  # noqa: E402
-from commands import hygiene, stores  # noqa: E402
+from commands import hygiene, overlap, stores  # noqa: E402
 
 
 class Stores(StoreCase):
@@ -72,6 +73,44 @@ class Stores(StoreCase):
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             self.assertEqual(stores._roles([str(store), "--json"]), 0)
         self.assertEqual((json.loads(out.getvalue())["trusted"], err.getvalue().strip()), (False, "note: not trusted"))
+
+    def test_roles_skipped_holds_only_corpus_markdown_root_relative(self):
+        store = self.brain()
+        (store / manifest.MANIFEST).write_text(json.dumps({"excluded_files": ["*.draft.md"]}))
+        corpora.clear_settings()
+        (store / "link.md").symlink_to(store / "facts.md")
+        (store / "y.draft.md").symlink_to(store / "facts.md")
+        got = self.roles_json(store)
+        self.assertEqual(got["skipped"], ["link.md"], "an excluded file is not corpus, linked or not")
+        self.assertNotIn("link.md", got["files"])
+        self.assertTrue(got["complete"])
+
+    def test_roles_says_when_the_walk_stopped_at_its_bound(self):
+        store = self.brain()
+        (store / "b.md").write_text("Another.\n")
+        (store / "c.md").write_text("A third.\n")
+        self.assertTrue(self.roles_json(store)["complete"], "control: an unbounded walk is complete")
+        with mock.patch.object(fsio, "MAX_STORE_FILES", 1):
+            got = self.roles_json(store)
+        self.assertFalse(got["complete"])
+        self.assertLess(len(got["files"]), 3)
+        self.assertTrue(self.roles_json(store, clear=False)["complete"], "a later whole walk must clear the flag")
+
+    def test_across_takes_the_gate_order_for_a_name_in_two_lists(self):
+        store = self.brain()
+        (store / manifest.MANIFEST).write_text(json.dumps({"ledger_surfaces": ["LOG.md"], "holding_spaces": ["LOG.md"]}))
+        corpora.clear_settings()
+        self.assertEqual(overlap._side_kind("brain::LOG.md", {"brain": store}), "ledger")
+        self.assertEqual(stores.roles(store)["LOG.md"], "ledger", "roles and across must agree")
+
+    def roles_json(self, store, clear=True):
+        if clear:
+            corpus.BOUNDED.clear()
+        self.addCleanup(corpus.BOUNDED.clear)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(stores._roles([str(store), "--json"]), 0)
+        return json.loads(out.getvalue())
 
     def test_a_manifest_makes_a_corpus(self):
         d = self.d

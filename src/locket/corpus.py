@@ -203,11 +203,21 @@ def _own_csv_sources_unchecked(root: Path) -> list[tuple[Path]]:
     return out
 
 
+# (root, pattern) for each walk whose latest run stopped at the bound, so a caller can say
+# its answer is partial (`roles --json` reports `complete`). Keyed by the root exactly as
+# passed, unresolved, since the hooks walk under a time budget.
+BOUNDED: set[tuple[Path, str]] = set()
+
+
 def _walk_files(root: Path, pattern: str = "*.md") -> Iterator[Path]:
     """Every readable file under one store matching `pattern`, by the walk above.
     The match follows the platform's case rule, as `Path.glob` does. Only plain
     files (`_regular`): a symlink, dangling or not, is dropped, and so is a hard
-    link. The walk stops past MAX_STORE_FILES or MAX_STORE_BYTES and records it."""
+    link. The walk stops past MAX_STORE_FILES or MAX_STORE_BYTES, records it, and adds
+    (root, pattern) to BOUNDED; a walk that finishes takes it out again."""
+    key = (Path(root), pattern)
+    if BOUNDED:
+        BOUNDED.discard(key)
     count = size = 0
     for d, names in _corpus_dirs(root):
         for n in names:
@@ -222,6 +232,7 @@ def _walk_files(root: Path, pattern: str = "*.md") -> Iterator[Path]:
             if count > fsio.MAX_STORE_FILES or size > fsio.MAX_STORE_BYTES:
                 health.health_error("walk", "bound", OSError(
                     f"{root}: walk stopped past {fsio.MAX_STORE_FILES} files or {fsio.MAX_STORE_BYTES} bytes"))
+                BOUNDED.add(key)
                 return
             yield p
 
