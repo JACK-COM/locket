@@ -1,5 +1,6 @@
 """Which stores exist, and making, trusting, upgrading and dropping one.
 """
+import json
 import shlex
 import sys
 from pathlib import Path
@@ -123,6 +124,42 @@ def _forget_tool(args, session):
     return f"{d} is not in the registry"
 
 
+def roles(root: Path) -> dict[str, str]:
+    """Each markdown file the store reads, by path relative to `root`, with its surface role:
+    "index", "ledger", "holding" or "durable". A file under `root` that is absent is not
+    corpus: excluded, outside the members, or host state. A joined store's files outside
+    `root` are left out, since a caller asks about one tree."""
+    s = corpora.settings(root)
+    out = {}
+    for p in corpus.md_files(root):
+        try:
+            rel = p.relative_to(root).as_posix()
+        except ValueError:
+            continue
+        out[rel] = ("index" if p.name in s["index_files"] else "ledger" if p.name in s["ledger_surfaces"]
+                    else "holding" if p.name in s["holding_spaces"] else "durable")
+    return out
+
+
+def _roles(rest):
+    as_json = "--json" in rest
+    rest = [a for a in rest if a != "--json"]
+    if len(rest) > 1:
+        print("roles takes one store:  locket roles [<dir>] [--json]", file=sys.stderr)
+        return 1
+    root = corpus.resolve(rest[0]) if rest else corpora.corpus_here(Path.cwd())
+    if root is None:
+        print("no corpus for this directory; name one, or `init` it", file=sys.stderr)
+        return 1
+    got = roles(root)
+    if as_json:
+        print(json.dumps({"root": str(root), "files": got}, indent=2, sort_keys=True))
+    else:
+        for rel, role in sorted(got.items()):
+            print(f"{role:8s} {rel}")
+    return 0
+
+
 PATH_ARG = {"path": {"type": "string", "description": "Absolute path of the folder."}}
 
 SEE = "scan"
@@ -148,6 +185,12 @@ VERBS = (
                   "writes locket.json if absent. It does not trust the folder: a person must "
                   "run `locket trust <path>` at a terminal before the store acts, and "
                   "the reply names that command for you to pass on. Idempotent.", _init_tool, PATH_ARG)),
+    Verb("roles", "[<dir>] [--json]",
+         "each markdown file the store reads, with its role: index, ledger, holding or durable; "
+         "a file not listed is not corpus",
+         "locket roles                          the store this directory sits in\n"
+         "locket roles ~/notes --json           as JSON, for another tool (gage reads it)",
+         run=_roles),
     Verb("migrate", "[<dir>|all]", "finish an upgrade: move older settings files into their current home and rename "
          "each store's older memfind.json manifest to locket.json; safe to run any time",
          "locket migrate                        everything this machine needs after an upgrade\n"

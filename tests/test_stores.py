@@ -45,6 +45,20 @@ class Stores(StoreCase):
         corpora.clear_settings()
         return store
 
+    def test_roles_name_each_corpus_file_and_leave_out_what_is_not_corpus(self):
+        store = self.brain()
+        (store / "old" / "gone.md").write_text("Excluded.\n")
+        (store / "INBOX.md").write_text("Staged.\n")
+        (store / "notes").mkdir()
+        (store / "notes" / "MEMORY.md").write_text("[[facts]]\n")
+        self.assertEqual(stores.roles(store), {"LOG.md": "ledger", "facts.md": "durable", "INBOX.md": "holding",
+                                               "notes/MEMORY.md": "durable"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(stores._roles([str(store), "--json"]), 0)
+        got = json.loads(out.getvalue())
+        self.assertEqual((got["root"], got["files"]["LOG.md"]), (str(store.resolve()), "ledger"))
+
     def test_a_manifest_makes_a_corpus(self):
         d = self.d
         store = d / "brain"
