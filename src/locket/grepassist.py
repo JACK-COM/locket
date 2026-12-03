@@ -187,7 +187,12 @@ def grep_assist(pattern, root, top=4):
 def advise(payload):
     """The neighbours to inject beside one normalised Grep or Bash call, or None when the
     call is no search, no store answers it, or the pattern is not a question. Every
-    outcome is logged; an absent embedder or a bad payload declines, never raises."""
+    outcome is logged; an absent embedder or a bad payload declines, never raises.
+
+    Runs on every grep; a change tunes which neighbours it adds, never how often it runs.
+    A rate limit was rejected because it makes a degraded hook look like a quiet one, and
+    limiting neighbours to the paths the grep names because the owning file is often one
+    the grep did not name."""
     tool, pattern = "?", ""
     try:
         ti = payload["tool_input"]
