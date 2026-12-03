@@ -51,13 +51,27 @@ class Stores(StoreCase):
         (store / "INBOX.md").write_text("Staged.\n")
         (store / "notes").mkdir()
         (store / "notes" / "MEMORY.md").write_text("[[facts]]\n")
+        (store / manifest.MANIFEST).write_text(json.dumps({
+            "excluded_dirs": ["old"], "ledger_surfaces": ["LOG.md", "MEMORY.md"], "holding_spaces": ["INBOX.md"],
+            "index_files": ["MEMORY.md"], "excluded_files": ["*.draft.md"]}))
+        (store / "x.draft.md").write_text("Draft.\n")
+        corpora.clear_settings()
+        # A name in two sets takes the gate's order: index, then ledger, then holding.
         self.assertEqual(stores.roles(store), {"LOG.md": "ledger", "facts.md": "durable", "INBOX.md": "holding",
-                                               "notes/MEMORY.md": "durable"})
+                                               "notes/MEMORY.md": "index"})
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(stores._roles([str(store), "--json"]), 0)
         got = json.loads(out.getvalue())
-        self.assertEqual((got["root"], got["files"]["LOG.md"]), (str(store.resolve()), "ledger"))
+        self.assertEqual((got["version"], got["root"], got["trusted"], got["roots"], got["files"]["LOG.md"]),
+                         (1, str(store.resolve()), True, [str(store.resolve())], "ledger"))
+        self.assertEqual(got["skipped"], [])
+        # An ignored manifest is said on stderr and in the JSON, never left for the caller to guess.
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(trust, "untrusted_note", return_value="note: not trusted"), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(stores._roles([str(store), "--json"]), 0)
+        self.assertEqual((json.loads(out.getvalue())["trusted"], err.getvalue().strip()), (False, "note: not trusted"))
 
     def test_a_manifest_makes_a_corpus(self):
         d = self.d
@@ -493,6 +507,9 @@ class Stores(StoreCase):
             assert corpora.corpus_here(kid) == par and corpus.resolve(str(kid)) == par and corpus.resolve("par") == par
             got = {corpora.corpus_key(par, q) for q in corpus.md_files(par)}
             assert got == {"IMPL.md", "docs/d.md", "kid/LOG.md", "kid/SHORT.md", "kid/topic_one.md"}, got
+            joined = stores.roles(par)
+            assert joined[str(kid / "SHORT.md")] == "holding" and joined[str(kid / "topic_one.md")] == "durable" \
+                and "IMPL.md" in joined, "a joined store's files are listed by absolute path, under its own name-sets"
             assert set(corpus.corpus(par)) >= {"kid/topic_one.md", "RULES.csv#cost"}, "keys are composite; one CSV, once"
             assert len(corpus.csv_sources(par)) == 1, "a CSV registered by both stores is one source"
             # A CSV living in the joined store is keyed as its markdown is, under the
