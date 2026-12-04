@@ -7,3 +7,9 @@ pre-commit:
       run: python3 -m unittest discover -s tests -t . && python3 src/locket/locket.py selftest
     typecheck:
       run: make typecheck
+
+# The release notes are drafted from commit subjects, so each must be one they can read.
+commit-msg:
+  commands:
+    subject:
+      run: ../panoply-lib/release-notes.sh check-message {1}
