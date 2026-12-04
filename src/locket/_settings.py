@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/settings.py (3d0e3b4) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/settings.py (922fd81) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """settings: the Panoply's one settings file, ~/.panoply/config.json.
 
 Holds the settings two or more pieces share at the top level, and each piece's overrides
@@ -37,7 +37,7 @@ except ImportError:
 
 # Every piece that may hold a section of overrides. A new piece adds its name here, or its
 # section reads as unchecked to the others.
-PIECES = ("locket", "grille")
+PIECES = ("locket", "grille", "gage")
 LOCK_WAIT = 10
 
 # The shared sections, which may appear at the top level or inside a piece's section.
@@ -56,6 +56,35 @@ SECTIONS = {
                      "and tokenizers for the in-process rung. Default: ~/.panoply/venv, or an older "
                      "~/.locket/venv. Overridden by PANOPLY_VENV, then LOCKET_VENV."},
         },
+    },
+}
+
+
+# A language row's shape; languages.py owns what each field means and checks the values.
+_KINDS = {"type": "array", "items": {"type": "string"}}
+LANGUAGE_ROW = {
+    "type": "object", "additionalProperties": False, "required": ["ext", "name"],
+    "properties": {
+        "ext": {**_KINDS, "description": "File extensions, without the dot, that select this language."},
+        "name": {"type": "object", "additionalProperties": False,
+                 "description": "Node kinds holding a name: `value` for variables, functions and members, `type` for types.",
+                 "properties": {"value": _KINDS, "type": _KINDS}},
+        "definition": {"type": "array", "items": {"type": "object"},
+                       "description": "Nodes that define a name: {\"kind\": K, \"name\": {\"field\": F} or {\"kind\": K2}}, optional \"where\"."},
+        "comment": {"type": "array", "items": {"type": "object"},
+                    "description": "ast-grep rules matching a comment or docstring, such as {\"kind\": \"comment\"}."},
+        "sample": {"type": "string",
+                   "description": "Code in this language naming Foo and bar, which `check` tests the row against."},
+    },
+}
+
+# Sections at the top level only, never in a piece's own section: a fact about the world,
+# not a preference, so two pieces holding different values would only disagree.
+GLOBAL_SECTIONS = {
+    "languages": {
+        "type": "object", "additionalProperties": LANGUAGE_ROW,
+        "description": "Languages ast-grep parses, added to or replacing the built-in table every piece reads, "
+                       "keyed by ast-grep's language name. Every piece reads the same rows.",
     },
 }
 
@@ -79,6 +108,7 @@ def schema():
         "properties": {
             "$schema": {"type": "string", "description": "Editor hint only; ignored."},
             **SECTIONS,
+            **GLOBAL_SECTIONS,
             **{p: {**piece, "description": f"{p}'s own overrides of the shared settings."} for p in PIECES},
         },
     }
@@ -94,8 +124,8 @@ def load(p=None, check=True):
         data = json.loads(p.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}, []
-    except (OSError, ValueError) as e:
-        return {}, [f"{p}: unreadable ({e})"]
+    except (OSError, ValueError, RecursionError) as e:    # RecursionError: JSON nested too deep
+        return {}, [f"{p}: unreadable ({type(e).__name__ if isinstance(e, RecursionError) else e})"]
     if not isinstance(data, dict):
         return {}, [f"{p}: unreadable (expected an object, got {type(data).__name__})"]
     return data, (_schema.check_value(data, schema(), str(p)) if check else [])
@@ -247,12 +277,18 @@ def _selftest():
             found = load()[1]
             assert len(found) == 3 and not any("augur" in f for f in found), found   # an unknown piece is no problem
             assert not unreadable(found), "a structural finding read as unreadable"
+            path().write_text(json.dumps({"languages": {"zig": {"ext": ["zig"], "name": {"value": ["identifier"]}}},
+                                          "gage": {"languages": {}}}))
+            found = load()[1]
+            assert len(found) == 1 and "gage" in found[0], "a piece-level languages section went unreported"
             path().write_text("{not json")
             assert load()[0] == {} and unreadable(load()[1])
             assert update(lambda data, f: {"embed": {}}) and path().with_name("config.json.bak").read_text() == "{not json"
             path().write_text("{again")
             assert update(lambda data, f: {"embed": {"model": "m"}}) and path().with_name("config.json.bak").read_text() == "{not json", \
                 "a second replace overwrote the first copy"
+            path().write_text('{"a":' * 1_000_000 + "1" + "}" * 1_000_000)
+            assert load()[0] == {} and unreadable(load()[1]), "JSON nested past the stack raised instead of reading as unreadable"
             path().write_text("[]")
             assert load()[0] == {} and unreadable(load()[1]) and "expected an object" in load()[1][0]
             with lock():
