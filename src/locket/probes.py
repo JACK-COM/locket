@@ -100,7 +100,7 @@ def _run_hook(cmd, payload, timeout, **env_extra):
     env.update(env_extra)
     t0 = _time.monotonic()
     try:
-        r = subprocess.run(cmd, shell=True, input=payload, capture_output=True, text=True,
+        r = subprocess.run(cmd, shell=True, input=payload, capture_output=True, check=False, text=True,
                            timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         return None, float(timeout)
@@ -293,7 +293,7 @@ def probe_trigger(cmd, host):
             {"id": "doctor-probe", "tools": "Bash", "content": "locket-doctor-probe", "question": "probe"}]}))
         payload = json.dumps(host.probe_call(t, "echo locket-doctor-probe"))
         try:        # TMPDIR too: the refusal record must not outlive the probe
-            r = subprocess.run(cmd, shell=True, input=payload, capture_output=True, text=True, timeout=30,
+            r = subprocess.run(cmd, shell=True, input=payload, capture_output=True, check=False, text=True, timeout=30,
                                env={**os.environ, "HOME": t, "TMPDIR": t})
         except subprocess.TimeoutExpired:
             return "timed out after 30s"

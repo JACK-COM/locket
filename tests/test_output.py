@@ -38,7 +38,7 @@ class Output(unittest.TestCase):
 
     def hook(self, payload):
         return subprocess.run([*CMD, "hook"], env=self.env, input=json.dumps(payload),
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, check=False, text=True, timeout=60)
 
     def test_gate_command_quotes_the_store_path(self):
         d = self.store("notes$(touch PWNED)")
@@ -68,7 +68,7 @@ class Output(unittest.TestCase):
     def test_relay_flattens_and_caps(self):
         code = (f"import sys; sys.path.insert(0, {str(SRC)!r}); import memscan, claims, corpora, corpus, fsio, gate, health, manifest, trust; "
                 "print(repr(fsio.relay('a\\nb\\x1b[31mc\\u202e\\u200b\\U000e0041' + 'z' * 500, 50)))")
-        r = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, check=False, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         out = __import__("ast").literal_eval(r.stdout.strip())
         self.assertNotIn("\n", out)

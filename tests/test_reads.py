@@ -43,7 +43,7 @@ class Reads(unittest.TestCase):
     def probe(self, body):
         code = (f"import sys, json; sys.path.insert(0, {str(SRC)!r}); import memscan, claims, corpora, corpus, fsio, gate, health, manifest, trust\n"
                 f"from pathlib import Path\nroot = Path({str(self.store)!r})\n{body}")
-        r = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True,
+        r = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, check=False,
                            text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout

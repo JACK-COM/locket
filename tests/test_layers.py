@@ -76,7 +76,7 @@ class Layers(unittest.TestCase):
         import sys
         code = (f"import sys; sys.path.insert(0, {str(SRC)!r}); import cli, memscan; "
                 "print(sorted(m for m in ('numpy', '_embed', 'memfind', 'rows') if m in sys.modules))")
-        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, check=False, text=True, timeout=60)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "[]"), r.stderr[-400:])
 
     def test_memfind_loads_no_memscan(self):
@@ -86,7 +86,7 @@ class Layers(unittest.TestCase):
         import sys
         prog = (f"import sys; sys.path.insert(0, {str(SRC)!r})\n"
                 "import memfind\nprint('memscan' in sys.modules)\n")
-        r = subprocess.run([sys.executable, "-c", prog], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([sys.executable, "-c", prog], capture_output=True, check=False, text=True, timeout=60)
         self.assertEqual(r.stdout.strip().splitlines()[-1], "False", r.stderr)
 
 

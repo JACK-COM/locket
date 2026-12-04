@@ -38,7 +38,7 @@ class Bounds(unittest.TestCase):
                 f"arg = {expr}\nmod, name = {func!r}.rsplit('.', 1)\nf = getattr(importlib.import_module(mod), name)\n"
                 "args = (arg,) if f.__name__ == 'unwrap' else (arg, '/tmp')\n"
                 "t0 = time.monotonic(); f(*args); print(time.monotonic() - t0)")
-        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, check=False, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr[-400:])
         return float(r.stdout.strip())
 
@@ -67,7 +67,7 @@ class Oversized(unittest.TestCase):
             payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "s",
                        "cwd": str(home), "tool_input": {"command": command}}
             r = subprocess.run([*CMD, "bashguard"], env=env, input=json.dumps(payload),
-                               capture_output=True, text=True, timeout=60)
+                               capture_output=True, check=False, text=True, timeout=60)
             self.assertIn("MEMORY.md", r.stdout + r.stderr, "a write past the scan cap still draws the guard")
 
 

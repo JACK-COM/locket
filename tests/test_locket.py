@@ -41,7 +41,7 @@ def _uninstall():
                 (h / "bin/grille").write_text("#!/bin/sh\n")
                 (h / "bin/grille").chmod(0o755)
             r = subprocess.run([sys.executable, str(lk.HERE / "locket.py"), "uninstall", "--yes"],
-                               env={"HOME": t, "PATH": str(h / "bin")}, capture_output=True, text=True)
+                               env={"HOME": t, "PATH": str(h / "bin")}, capture_output=True, check=False, text=True)
             left = tuple(v for v in (".panoply/venv", ".locket/venv") if (h / v).is_dir())
             assert r.returncode == 0 and left == kept, \
                 f"made {made}, grille on PATH {other}: left {left}, expected {kept}\n{r.stdout}{r.stderr}"
@@ -49,12 +49,12 @@ def _uninstall():
     with tempfile.TemporaryDirectory() as t:     # doctor runs to its summary, rows file and all
         (Path(t) / ".claude").mkdir()
         (Path(t) / ".claude/triggers.json").write_text('{"rows": []}\n')
-        r = subprocess.run([sys.executable, str(lk.HERE / "locket.py"), "doctor"], capture_output=True, text=True,
+        r = subprocess.run([sys.executable, str(lk.HERE / "locket.py"), "doctor"], capture_output=True, check=False, text=True,
                            env={"HOME": t, "PATH": "/usr/bin:/bin", "MEMFIND_NO_AUTOSTART": "1"})
         assert " checks: " in r.stdout and "Traceback" not in r.stderr, f"doctor did not finish:\n{r.stderr[-600:]}"
         assert "triggers" in r.stdout, "doctor skipped a host rows file"
         assert "usage" in r.stdout and "never recorded" in r.stdout, "doctor skipped the usage row"
-    run = lambda t, *a: subprocess.run([sys.executable, str(lk.HERE / "locket.py"), *a], capture_output=True, text=True,
+    run = lambda t, *a: subprocess.run([sys.executable, str(lk.HERE / "locket.py"), *a], capture_output=True, check=False, text=True,
                                        env={"HOME": t, "PATH": "/usr/bin:/bin", "MEMFIND_NO_AUTOSTART": "1"})
     for purge in (False, True):     # the ledger survives uninstall, the SessionEnd hook does not
         with tempfile.TemporaryDirectory() as t:

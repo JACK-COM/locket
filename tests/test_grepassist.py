@@ -56,7 +56,7 @@ class GrepAssist(StoreCase):
                 payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(nowhere),
                                       "tool_input": {"command": cmd}})
                 r = subprocess.run([sys.executable, str(SRC / "memscan.py"), "grepassist"], input=payload,
-                                   capture_output=True, text=True, timeout=60, cwd=str(nowhere),
+                                   capture_output=True, check=False, text=True, timeout=60, cwd=str(nowhere),
                                    env={**os.environ, "LOCKET_GREPASSIST_LOG": str(fresh)})
                 assert r.returncode == 0, (cmd, r.stderr)
             rows = fresh.read_text().splitlines() if fresh.exists() else []

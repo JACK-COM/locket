@@ -276,7 +276,7 @@ def dead_hooks(config):
                     payload = json.dumps({"hook_event_name": event, "cwd": d, "prompt": "",
                                           "tool_name": "Read", "tool_input": {"file_path": f"{d}/x.txt"}})
                     try:
-                        r = subprocess.run(cmd, shell=True, input=payload, capture_output=True,
+                        r = subprocess.run(cmd, shell=True, input=payload, capture_output=True, check=False,
                                            text=True, timeout=30, cwd=d,
                                            env=dict(os.environ, LOCKET_HEALTH_DIR=f"{d}/.health"))
                     except subprocess.TimeoutExpired:

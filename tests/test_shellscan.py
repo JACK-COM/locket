@@ -59,7 +59,7 @@ def bash_runs(lines):
     with tempfile.TemporaryDirectory() as t:
         p = Path(t) / "s.sh"
         p.write_text("\n".join(lines) + "\n")
-        out = subprocess.run([BASH, str(p)], capture_output=True, text=True, cwd=t,
+        out = subprocess.run([BASH, str(p)], capture_output=True, check=False, text=True, cwd=t,
                              env={"PATH": os.defpath}, timeout=10).stdout
     return {int(x[1:]) for x in out.split("\n") if re.fullmatch(r"L\d+", x)}
 

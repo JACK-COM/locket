@@ -20,7 +20,7 @@ def grant(env, d):
     """Register `d` as a person's `locket trust` would: through the source under test,
     so the row carries whatever pin that source writes."""
     code = f"import sys; sys.path.insert(0, {str(SRC)!r}); import memscan, corpora, corpus, trust; trust.register({str(d)!r})"
-    r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
+    r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, check=False, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
 
 
@@ -45,7 +45,7 @@ class Scratch(unittest.TestCase):
         self._t.cleanup()
 
     def run_locket(self, *args, payload=None, stdin=subprocess.DEVNULL):
-        return subprocess.run([*CMD, *args], env=self.env, cwd=self.clone, capture_output=True, text=True,
+        return subprocess.run([*CMD, *args], env=self.env, cwd=self.clone, capture_output=True, check=False, text=True,
                               input=None if payload is None else json.dumps(payload),
                               stdin=None if payload is not None else stdin, timeout=60)
 
@@ -294,13 +294,13 @@ class RedTeamCases(Scratch):
         self.assertIn("renamed", (self.clone / "locket.json").read_text())
         code = (f"import sys; sys.path.insert(0, {str(SRC)!r}); import memscan, corpora, corpus, trust; from pathlib import Path; "
                 f"print(trust.trusted(Path({str(self.clone)!r})))")
-        r = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, check=False, text=True)
         self.assertEqual(r.stdout.strip(), "True", "Locket's own edit moves the pin: " + r.stderr)
 
     def registered_via_cli(self):
         code = (f"import sys; sys.path.insert(0, {str(SRC)!r}); import memscan, corpora, corpus, trust; "
                 f"trust.register({str(self.clone)!r})")
-        r = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, check=False, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_init_never_writes_through_a_symlinked_manifest(self):
@@ -347,7 +347,7 @@ class RedTeamCases(Scratch):
         self.trust(self.clone)
         code = (f"import sys; sys.path.insert(0, {str(SRC)!r}); import memscan, corpora, corpus, trust; from pathlib import Path; "
                 f"print(corpora.settings(Path({str(self.clone)!r}))['members'])")
-        r = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, check=False, text=True)
         self.assertEqual(r.stdout.strip(), "set()", r.stderr)
 
     def test_cites_in_an_untrusted_folder_reads_no_host_file(self):
@@ -377,7 +377,7 @@ class RoundTwo(Scratch):
     def probe(self, expr):
         code = (f"import sys; sys.path.insert(0, {str(SRC)!r}); import memscan, trigger, corpora, corpus, trust; "
                 f"from pathlib import Path; print({expr})")
-        r = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, text=True, timeout=60)
+        r = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, check=False, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()
 
@@ -462,7 +462,7 @@ class TrustIsByIdentity(Scratch):
     def probe(self, expr):
         code = (f"import sys; sys.path.insert(0, {str(SRC)!r}); import memscan, corpora, corpus, trust; "
                 f"from pathlib import Path; print({expr})")
-        r = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, text=True, timeout=60)
+        r = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, check=False, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()
 
