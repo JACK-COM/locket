@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/settings.py (922fd81) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/settings.py (3b97a5d) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """settings: the Panoply's one settings file, ~/.panoply/config.json.
 
 Holds the settings two or more pieces share at the top level, and each piece's overrides
@@ -19,7 +19,6 @@ never blocks a write; only an unreadable file does, since writing over it would 
 other piece's settings. Writes go through `update`, which holds a lock across the
 read-modify-write and replaces the file whole. POSIX only: the lock is fcntl's.
 """
-import contextlib
 import json
 import os
 import sys
@@ -29,11 +28,14 @@ from pathlib import Path
 
 try:                    # a panoply-lib copy, imported as a package member, flat, or from panoply-lib itself
     from . import _manifest_schema as _schema
+    from . import _fsio as fsio
 except ImportError:
     try:
         import _manifest_schema as _schema
+        import _fsio as fsio
     except ImportError:
         import manifest_schema as _schema
+        import fsio
 
 # Every piece that may hold a section of overrides. A new piece adds its name here, or its
 # section reads as unchecked to the others.
@@ -180,53 +182,18 @@ def edit(data, section, changes=None, clear=(), reset=False, piece=None):
 
 
 def write_json(p, obj):
-    """Whole or not at all: a temporary file beside the target, synced, renamed over it.
-    A symlinked file keeps its link (the file it points at is replaced) and its mode."""
-    target = Path(os.path.realpath(p))
-    target.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        mode = target.stat().st_mode & 0o777
-    except FileNotFoundError:
-        mask = os.umask(0)
-        os.umask(mask)
-        mode = 0o666 & ~mask
-    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=target.name + ".", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps(obj, indent=2, ensure_ascii=False) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp, mode)
-        os.replace(tmp, target)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
+    """Whole or not at all, durably; a symlinked file keeps its link and its mode (fsio)."""
+    return fsio.write_json(p, obj)
 
 
-@contextlib.contextmanager
 def lock(p=None):
     """Held across a read-modify-write, so two pieces configuring at once cannot each read
     the old file and the second drop the first's change. Keyed on the file's real path, so
-    two links to one file share it. Raises TimeoutError past LOCK_WAIT. The lock file is
-    never removed: flock releases with its holder, and deleting a held lock file would let
-    a second process lock a fresh one."""
-    import fcntl
+    two links to one file share it. Raises TimeoutError past LOCK_WAIT."""
     p = Path(os.path.realpath(Path(p) if p else path()))
     held = p.with_name(p.name + ".lock")
-    held.parent.mkdir(parents=True, exist_ok=True)
-    with open(held, "w") as f:
-        deadline = time.monotonic() + LOCK_WAIT
-        while True:
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() > deadline:
-                    raise TimeoutError(f"another process has held {held} for over {LOCK_WAIT}s; "
-                                       "try again when it finishes")
-                time.sleep(0.05)
-        yield
+    return fsio.lock_file(held, LOCK_WAIT, lambda: TimeoutError(
+        f"another process has held {held} for over {LOCK_WAIT}s; try again when it finishes"))
 
 
 def update(change, p=None):
