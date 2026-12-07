@@ -128,7 +128,7 @@ def corpus_fingerprint(root):
     for pth, _, _ in csv_sources(root):
         fp["csv:" + str(pth.resolve())] = [pth.stat().st_mtime_ns, pth.stat().st_size]
     for r in rs:                                # a joined store's manifest counts too
-        for name in (MANIFEST, manifest.MANIFEST, manifest.OLD_MANIFEST):
+        for name in (MANIFEST, manifest.MANIFEST):
             man = Path(r) / name
             if man.exists():
                 fp[corpora.corpus_key(root, man, rs)] = [man.stat().st_mtime_ns, man.stat().st_size]

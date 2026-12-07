@@ -16,13 +16,12 @@ from commands import settings  # noqa: E402
 
 def _suite():
     """Offline, against a throwaway settings file: write, read back, precedence across the
-    piece, global and legacy layers, clearing, a refused bad file, and the migration."""
+    piece and global layers, clearing, and a refused bad file."""
     names = [v for _, env in _embed.CONFIG_KEYS.values() for v in env] + ["PANOPLY_CONFIG"]
-    saved_legacy, saved_env = cf.LEGACY, {v: os.environ.pop(v, None) for v in names}
+    saved_env = {v: os.environ.pop(v, None) for v in names}
     try:
         with tempfile.TemporaryDirectory() as t, _embed.settings():
             os.environ["PANOPLY_CONFIG"] = str(Path(t) / "panoply" / "config.json")
-            cf.LEGACY = Path(t) / "locket" / "config.json"
             cfg, load = _settings.path(), lambda: _settings.load()
             assert load() == ({}, []) and cf.apply()["model"] == (_embed.SHIPPED["model"], "default")
             run = lambda *a: settings._set_embed(settings.parser().parse_args(["embedder", *a]))
@@ -60,22 +59,7 @@ def _suite():
                 assert run("--model", "m5", "--no-check") == 1, "a write over an unreadable file went ahead"
                 assert run("--reset", "--model", "m5", "--no-check") == 0
                 assert cfg.with_name("config.json.bak").read_text() == "{not json", "--reset kept no copy"
-                # Locket 0.10's file: read below the top level, then moved into it
-                cf.LEGACY.parent.mkdir()
-                cf.LEGACY.write_text('{"embed": {"model": "m-old", "ollama_host": "http://old:1", "venv": "", "colour": "x"}}')
-                cfg.write_text("[]")
-                assert "left in place" in cf.migrate() and cf.LEGACY.exists(), "migrated over an unreadable file"
-                cfg.write_text('{"embed": {"model": "m-top"}}')
-                got = cf.apply()
-                assert got["model"] == ("m-top", "global") and got["ollama_host"][1] == "~/.locket/config.json", got
-                assert cf.migrate() and not cf.LEGACY.exists() and cf.LEGACY.with_name("config.json.migrated").exists()
-                assert load() == ({"embed": {"model": "m-top", "ollama_host": "http://old:1"}}, []), load()
-                assert cf.migrate() is None, "a second migration ran"
-                cf.LEGACY.write_text('{"embed": {"model": "m-again"}}')
-                assert "migrated-" in cf.migrate() and cf.LEGACY.with_name("config.json.migrated").exists(), \
-                    "a second migration overwrote the first one's copy"
     finally:
-        cf.LEGACY = saved_legacy
         for v, val in saved_env.items():
             if val is not None:
                 os.environ[v] = val

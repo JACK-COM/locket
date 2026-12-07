@@ -19,22 +19,12 @@ import fsio
 MANIFEST = "locket.json"
 
 
-OLD_MANIFEST = "memfind.json"      # the name before 2026-09-21; read, migrated by `migrate`, never written
-
-
 LEGACY_MANIFEST = "reference-sources.json"
 
 
 def manifest_file(root: fsio.StrPath) -> Path:
-    """The manifest path for `root`: `locket.json`, else the older `memfind.json`
-    where only that exists, else the new name, for writing. Every read goes
-    through here so a store not yet migrated keeps working."""
-    root = Path(root)
-    new = root / MANIFEST
-    if new.is_file():
-        return new
-    old = root / OLD_MANIFEST
-    return old if old.is_file() else new
+    """The manifest path for `root`, for reading or writing."""
+    return Path(root) / MANIFEST
 
 
 TRIGGERS = "triggers.json"

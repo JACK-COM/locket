@@ -293,18 +293,10 @@ def parser():
 
 def main(argv):
     import _settings
-    import configure
     args = parser().parse_args(argv)
     if args.section == "schema":
         print(json.dumps(_settings.schema(), indent=2))
         return 0
-    if not getattr(args, "dry_run", False):
-        try:
-            moved = configure.migrate()
-        except OSError as e:
-            moved = f"warning: could not move {configure.legacy_path()} into {_settings.path()} ({e}); Locket still reads it"
-        if moved:
-            print(moved, file=sys.stderr)
     if args.section == "embedder":
         return _set_embed(args)
     return show()

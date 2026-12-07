@@ -30,7 +30,7 @@ class HostHome(StoreCase):
                           ("sessions/s.md", "A transcript that is host state as well.\n"),
                           ("memory/archive/old.md",
                            "The superseded sentence filed verbatim before the rewrite happened.\n"),
-                          ("memory/vault/memfind.json", "{}\n"),
+                          ("memory/vault/locket.json", "{}\n"),
                           ("memory/vault/v.md", "A nested manifest store inside a member.\n")):
             (home / rel).parent.mkdir(parents=True, exist_ok=True)
             (home / rel).write_text(body)

@@ -162,7 +162,7 @@ def write_store_file(path: Path, text: str) -> None:
         raise OSError(f"{p} is a symlink; Locket writes no file through one")
     # Locket's own edit to a manifest a person trusted keeps that trust: the pin moves
     # to what Locket wrote. Any other edit leaves the store inert until re-trusted.
-    repin = (p.name in (manifest.MANIFEST, manifest.OLD_MANIFEST, manifest.LEGACY_MANIFEST) and granted(p.parent)
+    repin = (p.name in (manifest.MANIFEST, manifest.LEGACY_MANIFEST) and granted(p.parent)
              and any(fsio.same(p.parent, r) for r in registry()))
     try:                                    # an edited file keeps its mode; a new one takes the umask's
         mode = os.stat(p).st_mode & 0o777

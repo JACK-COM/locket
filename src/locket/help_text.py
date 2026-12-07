@@ -35,8 +35,7 @@ USAGE
   ~/.locket/cache are all this tool owns for a corpus.
 
 MANIFEST
-  `locket.json` at the corpus root, a JSON object (the older name `memfind.json`
-  is still read; `migrate` renames it); `schema` writes its JSON
+  `locket.json` at the corpus root, a JSON object; `schema` writes its JSON
   Schema for an editor and checks a manifest against it. Every key is optional and
   a missing key takes the default shown; a broken file degrades to all the
   defaults rather than taking a hook down. `$schema` and `_comment` are ignored.
@@ -230,9 +229,8 @@ MODES
             against it instead: an unknown key with a did-you-mean, a wrong type,
             a malformed `sources` or `ledgers` entry. `locket help install`
             names the editor side.
-  migrate [DIR|all]  rename a store's older `memfind.json` manifest to
-            `locket.json` in place; every store on the machine when DIR is
-            omitted. Until a store is migrated the old name is still read.
+  migrate   finish an upgrade: whatever a release needs from this machine.
+            A no-op when nothing is pending, so run it after every upgrade.
   trust DIR  let DIR's manifest act: its trigger rows, ledger schemas and
             sources. Asks a person at a terminal to type yes; an agent cannot
             grant it. Until then a manifest outside the host stores is inert.

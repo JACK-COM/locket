@@ -129,7 +129,7 @@ def cmd_install(argv=()):
     for cfg in _editor_settings():
         if "memfind.schema.json" in cfg.read_text(errors="replace"):
             print(f"editor: {cfg} still maps the manifest to memfind.schema.json; change that entry to\n"
-                  f'        {{"fileMatch": ["locket.json", "memfind.json"], "url": "file://{paths.PATHS.schema_file}"}}')
+                  f'        {{"fileMatch": ["locket.json"], "url": "file://{paths.PATHS.schema_file}"}}')
     print(embedder_line())
     from adapters import TARGETS
     for target in TARGETS:                  # each host's own flag: --hooks, --codex, --desktop
@@ -207,9 +207,8 @@ def _manifests():
     roots = set(corpora.raw_corpora().values()) | set(trust.registry())
     out = []
     for r in roots:
-        for name in (manifest.MANIFEST, manifest.OLD_MANIFEST):
-            if (r / name).is_file():
-                out.append(r / name)
+        if (r / manifest.MANIFEST).is_file():
+            out.append(r / manifest.MANIFEST)
     return sorted(out)
 
 

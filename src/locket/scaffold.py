@@ -1,5 +1,5 @@
 """Making a store: init writes a manifest and its ledgers into a directory and registers
-it, schema writes the manifest schema, and migrate renames a store's older manifest.
+it, and schema writes the manifest schema.
 """
 import json
 import re
@@ -14,24 +14,6 @@ import ledger
 import manifest
 import paths
 import trust
-
-
-def migrate(root):
-    """Rename a store's `memfind.json` to `locket.json` in place. Returns
-    "migrated", "already" or "none". Content untouched, so a store under git
-    sees one rename."""
-    root = Path(root).expanduser().resolve()
-    if (root / manifest.MANIFEST).is_file():
-        return "already"
-    old = root / manifest.OLD_MANIFEST
-    if not old.is_file():
-        return "none"
-    repin = trust.granted(root) and any(fsio.same(root, r) for r in trust.registry())
-    old.rename(root / manifest.MANIFEST)
-    if repin:
-        trust.register(root)
-    corpora.clear_settings()
-    return "migrated"
 
 
 def cmd_schema(quiet=False):
@@ -56,8 +38,7 @@ def _stores_under(d):
     found = sorted({r for r in corpora.raw_corpora().values() if r != d and d in r.parents})
     if found:
         return found
-    hit = next((m.parent for name in (manifest.MANIFEST, manifest.OLD_MANIFEST)
-                for m in d.rglob(name) if m.parent != d), None)
+    hit = next((m.parent for m in d.rglob(manifest.MANIFEST) if m.parent != d), None)
     return [hit] if hit else []
 
 

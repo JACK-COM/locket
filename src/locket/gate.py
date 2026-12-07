@@ -533,7 +533,7 @@ CONFIG_REFUSAL = ("This write edits {name}, configuration that decides what Lock
 
 # The files that configure a store: a write to one in a trusted store is refused, by the
 # write tools here and by bashguard in the shell.
-CONFIG_NAMES = (manifest.MANIFEST, manifest.OLD_MANIFEST, manifest.LEGACY_MANIFEST, manifest.TRIGGERS)
+CONFIG_NAMES = (manifest.MANIFEST, manifest.LEGACY_MANIFEST, manifest.TRIGGERS)
 
 
 def store_config(path):

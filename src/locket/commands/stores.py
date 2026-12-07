@@ -65,7 +65,7 @@ def _init(rest):
 
 def _migrate(rest):
     import migrations
-    return migrations.run(rest[0] if rest and rest[0] != "all" else None)
+    return migrations.run()
 
 
 def _withdraw(verb):
@@ -223,10 +223,8 @@ VERBS = (
          "locket roles ~/notes --json           as JSON for another tool, with the joined roots, the files\n"
          "                                      the walk passed over, and whether the manifest is trusted",
          run=_roles),
-    Verb("migrate", "[<dir>|all]", "finish an upgrade: move older settings files into their current home and rename "
-         "each store's older memfind.json manifest to locket.json; safe to run any time",
-         "locket migrate                        everything this machine needs after an upgrade\n"
-         "locket migrate ~/notes                one store's manifest only", run=_migrate),
+    Verb("migrate", "", "finish an upgrade: whatever a release needs from this machine; safe to run any time",
+         "locket migrate                        everything this machine needs after an upgrade", run=_migrate),
     Verb("schema", "[<dir>]", "write the manifest schema, or check a manifest",
          "locket schema                         write ~/.locket/locket.schema.json for editor hints\n"
          "locket schema ~/notes                 check that store's locket.json against it", run=_schema),

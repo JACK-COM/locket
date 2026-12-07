@@ -4,24 +4,14 @@ to run any time. A release that moves something adds one step at the end of `MAC
 """
 import shlex
 import shutil
+from pathlib import Path
+from typing import Callable
 
 import corpora
 import corpus
 import manifest
 import paths
-import scaffold
 import trust
-
-
-def settings():
-    """0.12: ~/.locket/config.json's settings move into the shared settings file."""
-    import configure
-    try:
-        moved = configure.migrate()
-    except (OSError, TimeoutError) as e:
-        moved = f"warning: {configure.legacy_path()} not moved ({e}); Locket still reads it"
-    if moved:
-        print(moved)
 
 
 def old_caches():
@@ -74,11 +64,11 @@ def untrusted_manifests():
               f"trusts it:  locket trust {shlex.quote(str(d))}")
 
 
-MACHINE = (settings, old_caches, unbuilt_index, unpinned_trust, untrusted_manifests)
+MACHINE = (old_caches, unbuilt_index, unpinned_trust, untrusted_manifests)
 
 # Each takes a store's root and returns "none" (never needed), "already" (done before)
-# or what it did, which is printed.
-STORE = (scaffold.migrate,)                 # the manifest's older name, memfind.json, becomes locket.json
+# or what it did, which is printed. Empty until a release moves a file inside a store.
+STORE: tuple[Callable[[Path], str], ...] = ()
 
 
 def run(target=None):

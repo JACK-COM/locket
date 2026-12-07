@@ -144,8 +144,7 @@ def _corpus_dirs(root: Path) -> Iterator[tuple[Path, list[str]]]:
     for top in tops:
         for dirpath, dirnames, filenames in os.walk(top):
             here = Path(dirpath)
-            if here != root and (here in listed or manifest.MANIFEST in filenames
-                                 or manifest.OLD_MANIFEST in filenames):
+            if here != root and (here in listed or manifest.MANIFEST in filenames):
                 dirnames[:] = []
                 continue
             dirnames[:] = sorted(d for d in dirnames if entered(d))
@@ -240,7 +239,7 @@ def _walk_files(root: Path, pattern: str = "*.md") -> Iterator[Path]:
 def csv_sources(root: Path) -> list[tuple[Path, str, Optional[str]]]:
     """Reference CSVs registered to this corpus: [(path, text column, label column)].
 
-    From `sources` in `memfind.json`, or the older standalone `reference-sources.json`,
+    From `sources` in `locket.json`, or the older standalone `reference-sources.json`,
     still read. Each entry is {path, text, label}: `text` names the column holding the
     claim, `label` the column that identifies a row in output (an Area). A missing
     file is skipped and a malformed manifest yields [], because this runs inside the
