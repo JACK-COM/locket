@@ -16,7 +16,6 @@ import corpora
 import fsio
 import gate
 import ledger
-import paths
 import shellscan
 import shellwrites
 

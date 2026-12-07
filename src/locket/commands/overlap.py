@@ -360,7 +360,7 @@ def cmd_against(root, text, top=3):
     out = []
     docs = corpus.claim_index(root)
     ranked = claims.score_against(text, docs)[:top]
-    for combined, best, name, pair in ranked:
+    for _combined, best, name, pair in ranked:
         out.append(f"[{best:.2f}] {name}")
         if pair and best >= 0.4:
             out.append(f"      existing: {pair[1][:180]}")

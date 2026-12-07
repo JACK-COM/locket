@@ -4,11 +4,11 @@ Locket's own makes the store inert again: write_store_file writes a store's
 configuration and moves the pin with the edit.
 """
 import hashlib
+import itertools
 import json
 import os
 import re
 import shlex
-import sys
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
@@ -215,7 +215,7 @@ def first_cwd(path: Path, limit: int = 60) -> Optional[str]:
     """The first `"cwd"` value in a session's JSON lines, or None."""
     try:
         with open(path, errors="ignore") as f:
-            for _, line in zip(range(limit), f):
+            for line in itertools.islice(f, limit):
                 if '"cwd"' not in line:
                     continue
                 m = re.search(r'"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"', line)

@@ -10,8 +10,6 @@ import unittest
 from pathlib import Path
 
 from tests.harness import CMD, SRC
-import corpora  # noqa: E402
-import corpus  # noqa: E402
 import trust  # noqa: E402
 BAD_RULINGS = "Ruling,Category,Area,Date\nshort,nope,x,not-a-date\n"
 
@@ -334,7 +332,7 @@ class RedTeamCases(Scratch):
         mem.mkdir(parents=True)
         for cmd in (f"cat > {mem / 'triggers.json'} <<'EOF'\n{{}}\nEOF",
                     f"cd {mem} && printf x > locket.json",
-                    f"echo '{{}}' > ~/.claude/triggers.json"):
+                    "echo '{}' > ~/.claude/triggers.json"):
             r = self.run_locket("bashguard", payload=self.bash(cmd))
             self.assertEqual(r.returncode, 2, cmd + " | " + r.stdout + r.stderr)
 

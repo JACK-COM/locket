@@ -170,7 +170,7 @@ def health_error(verb, where, exc):
         pass
 
 
-def _fold_dead_markers(d=None, now=None):
+def _fold_dead_markers(d=None, now=None):  # noqa: C901
     """Count every run that ended without removing its marker, the trace of a run the host
     abandoned, and every deferred error, then remove those markers. Counted before removed:
     when the count cannot land, each marker is put back for a later fold, so evidence is

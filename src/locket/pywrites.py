@@ -235,7 +235,7 @@ class _PyWrites:
                 return self.fold(receiver(e), seen)
         return None
 
-    def _calls(self, tree):
+    def _calls(self, tree):  # noqa: C901
         callees = {id(c.func) for c in ast.walk(tree) if isinstance(c, ast.Call)}
         for n in ast.walk(tree):
             # a writer handed on as a value (`o = open`, `map(open, …)`) is called unseen

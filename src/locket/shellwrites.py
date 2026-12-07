@@ -256,7 +256,7 @@ def _unlisted_commands(command):
     return out
 
 
-def bash_write_targets(command, cwd):
+def bash_write_targets(command, cwd):  # noqa: C901
     """(blocking, opaque, unlisted) corpus files a Bash command appears to write;
     `unlisted` pairs each with the command word outside BASH_READERS that takes it.
 
@@ -288,7 +288,7 @@ def bash_write_targets(command, cwd):
 
     blocking: list[str] = []
     opaque: list[str] = []
-    for pat, start in zip(BASH_WRITE, BASH_WRITE_STARTS):
+    for pat, start in zip(BASH_WRITE, BASH_WRITE_STARTS, strict=True):
         for m in write_matches(pat, start, command):
             hit = resolve(m.group("p"), m.start("p"))
             if hit:

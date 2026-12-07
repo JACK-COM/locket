@@ -12,9 +12,8 @@ import locket as lk  # noqa: E402
 import install  # noqa: E402
 import probes  # noqa: E402
 import cli  # noqa: E402
-from adapters import codex, desktop, hermes  # noqa: E402
+from adapters import codex, hermes  # noqa: E402
 from adapters import claude_code  # noqa: E402
-import memscan  # noqa: E402
 import corpora  # noqa: E402
 import health  # noqa: E402
 import manifest  # noqa: E402
@@ -281,7 +280,6 @@ class LocketFrontEnd(unittest.TestCase):
         listed verb has its `-h`, and the hook entries a host config names are the hidden
         verbs memscan dispatches without the CLI."""
         from commands import hooks
-        import health
         import locket_mcp
         spellings = [n for v in cli.VERBS for n in (v.name, *v.aliases)]
         self.assertEqual(len(spellings), len(set(spellings)), "two verbs share a name or alias")

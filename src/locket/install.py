@@ -224,7 +224,7 @@ def scripts_removal():
     return "rm " + " ".join(shlex.quote(str(p)) for p in named)
 
 
-def cmd_uninstall(argv):
+def cmd_uninstall(argv):  # noqa: C901
     yes, purge, dry = "--yes" in argv, "--purge" in argv, "--dry-run" in argv
     links = [BIN / n for n in LINKS if (BIN / n).is_symlink() and ours(BIN / n)]
     locket_dir = paths.PATHS.state

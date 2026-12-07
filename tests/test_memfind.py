@@ -9,7 +9,6 @@ from tests.harness import fixture_env
 
 import _embed  # noqa: E402
 import memfind as mf  # noqa: E402
-import memscan  # noqa: E402
 import corpora  # noqa: E402
 import manifest  # noqa: E402
 
@@ -61,14 +60,14 @@ def _ranked():
             assert mf.LAST_RANK_MODE == "lexical" and r[0][1] == items[0][0], r
             try:
                 mf.rank(items[0][1], root, top=1, quiet=True, idx=(items, flat, dim), lexical=False)
-                assert False, "a hook-path rank with no embedder must raise, never fall back"
+                raise AssertionError("a hook-path rank with no embedder must raise, never fall back")
             except RuntimeError:
                 pass
     # the rebinding trap is closed: an embed setting assigned through memfind raises
     # rather than rebinding a name the embedder never reads
     try:
         sys.modules[mf.__name__].TIMEOUT = 1
-        assert False, "memfind.TIMEOUT = ... must raise, not silently miss the embedder"
+        raise AssertionError("memfind.TIMEOUT = ... must raise, not silently miss the embedder")
     except AttributeError as e:
         assert "settings(" in str(e), e
     with mf.settings(TIMEOUT=7):

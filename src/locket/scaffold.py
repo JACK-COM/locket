@@ -43,8 +43,8 @@ def cmd_schema(quiet=False):
     schema.write_text(json.dumps(manifest.MANIFEST_SCHEMA, indent=2) + "\n")
     if not quiet:
         print(f"schema: {schema} (written)")
-        print(f"editor: VS Code reads it by filename through one user-settings entry; "
-              f"`locket help install` (Later) names it")
+        print("editor: VS Code reads it by filename through one user-settings entry; "
+              "`locket help install` (Later) names it")
     return 0
 
 
@@ -61,7 +61,7 @@ def _stores_under(d):
     return [hit] if hit else []
 
 
-def cmd_init(target, index=True, parent=None, name=None, ledgers=None, confirm=None):
+def cmd_init(target, index=True, parent=None, name=None, ledgers=None, confirm=None):  # noqa: C901
     """Make a directory a corpus every mode can find: write an empty manifest
     where none exists, register the path, build the index where an embedder
     answers, print the corpora line. Running it twice changes nothing. A

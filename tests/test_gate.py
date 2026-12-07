@@ -224,7 +224,7 @@ class HookDecision(unittest.TestCase):
             "a relocation of ARCHIVED text must not fire against its still-live source"
         # ⚠ the archive is read STRIPPED: a filed copy carrying markdown furniture
         # must still match, or the patch no-ops silently while looking like it works.
-        arch_md = [ts for _, ts in claims.claims(claims.strip(
+        arch_md = [ts for _, ts in claims.claims(claims.strip(  # noqa: B005 (Locket's claims.strip, not str.strip)
             "The **conscious cycle** runs at `09:00` Pacific on the [[opus]] model under a "
             "three dollar ceiling, and the four subconscious cycles follow it at "
             "three-hourly intervals on Sonnet.\n"))]

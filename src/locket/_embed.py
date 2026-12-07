@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/embed.py (3117b28) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/embed.py (4361fcb) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """embed: the embedder ladder the Panoply's pieces share.
 
 Ranks text by meaning on whatever this machine can serve, in order: ollama as it
@@ -412,7 +412,10 @@ def _embed_onnx(texts, quiet):
         enc = tok.encode_batch([cut[i] for i in idx])
         feeds = {"input_ids": np.array([e.ids for e in enc], dtype=np.int64),
                  "attention_mask": np.array([e.attention_mask for e in enc], dtype=np.int64), **empty}
-        for i, v in zip(idx, sess.run(["sentence_embedding"], feeds)[0]):
+        vecs = sess.run(["sentence_embedding"], feeds)[0]
+        if len(vecs) != len(idx):
+            raise RuntimeError(f"the onnx embedder returned {len(vecs)} vectors for {len(idx)} texts")
+        for i, v in zip(idx, vecs, strict=True):
             out[i] = [float(x) for x in v]
         if not quiet and len(texts) > ONNX_BATCH:
             print(f"\r  embedding {min(b + ONNX_BATCH, len(texts))}/{len(texts)}", end="", file=sys.stderr)
@@ -477,14 +480,21 @@ def embed(texts, quiet=False, backend=None, cache=None):
     not embedded again, and each new vector is stored in it. Raises RuntimeError with a
     readable message."""
     name, _ = resolve_backend(backend)
-    run = _embed_ollama if name == "ollama" else _embed_onnx
+    backend_run = _embed_ollama if name == "ollama" else _embed_onnx
+
+    def run(batch):
+        vectors = list(backend_run(batch, quiet))
+        if len(vectors) != len(batch):   # a short reply would otherwise leave None where a vector belongs
+            raise RuntimeError(f"the {name} embedder returned {len(vectors)} vectors for {len(batch)} texts")
+        return vectors
+
     if cache is None:
-        return run(texts, quiet)
+        return run(texts)
     keys = [cache_key(name, t) for t in texts]
     out = [cache.get(k) for k in keys]
     todo = [i for i, v in enumerate(out) if v is None]
     if todo:
-        for i, v in zip(todo, run([texts[i] for i in todo], quiet)):
+        for i, v in zip(todo, run([texts[i] for i in todo]), strict=True):
             out[i] = cache[keys[i]] = v
     return out
 
@@ -574,9 +584,9 @@ def _selftest_vectors():
     assert abs(float(np.linalg.norm(m[0])) - 1) < 1e-6
     q = [rnd.uniform(-1, 1) for _ in range(6)]
     qn = sum(x * x for x in q) ** 0.5
-    want = [sum(a * b / qn for a, b in zip(q, row)) for row in m.tolist()]
+    want = [sum(a * b / qn for a, b in zip(q, row, strict=True)) for row in m.tolist()]
     got = cosines(q, m)
-    assert max(abs(g - w) for g, w in zip(got.tolist(), want)) < 1e-5, "cosines drifted"
+    assert max(abs(g - w) for g, w in zip(got.tolist(), want, strict=True)) < 1e-5, "cosines drifted"
     assert top_k([0.2, 0.9, 0.9, 0.1], 3).tolist() == [1, 2, 0], "ties go to the earlier position"
     assert top_k([1.0], 5).tolist() == [0] and top_k([], 2).tolist() == []
     assert top_k([0.5] * 9, 3).tolist() == [0, 1, 2], "a tie at the k-th score goes to the earliest"
@@ -683,8 +693,26 @@ def _selftest_config():
     apply_config()                          # back to this process's environment
 
 
+def _selftest_short_reply():
+    """A backend returning fewer vectors than texts raises the documented RuntimeError, cached or not."""
+    global _embed_ollama
+    real = _embed_ollama
+    _embed_ollama = lambda texts, quiet: [[1.0]]  # noqa: E731
+    try:
+        with settings(_ACTIVE=("ollama", MODEL)):
+            for cache in (None, {}):
+                try:
+                    embed(["a", "b"], quiet=True, cache=cache)
+                    raise AssertionError(f"a short reply passed (cache={cache!r})")
+                except RuntimeError as e:
+                    assert "returned 1 vectors for 2 texts" in str(e), e
+    finally:
+        _embed_ollama = real
+
+
 def _selftest():
     """Offline: the ladder with no server, the settings block, the refusal message."""
+    _selftest_short_reply()
     with settings(_ACTIVE=None, AUTOSTART=False, OLLAMA="http://127.0.0.1:1", VENV=Path("/nonexistent")):
         assert not _ollama_up(timeout=0.2), "a closed port answered"
         if not have_onnx():

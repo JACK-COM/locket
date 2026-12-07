@@ -12,7 +12,6 @@ from pathlib import Path
 
 from tests.harness import SRC
 from tests.test_trust import grant
-import corpus  # noqa: E402
 
 CLAIM = "The harbour gauge at the north pier is read at dawn and at dusk by the night watchman.\n"
 

@@ -11,7 +11,6 @@ from pathlib import Path
 
 from tests.harness import fixture_env
 
-import memscan  # noqa: E402
 import paths  # noqa: E402
 import usage as us  # noqa: E402
 

@@ -13,7 +13,6 @@ from typing import Iterable, Optional, TypedDict
 import fsio
 import hosts
 import manifest
-import paths
 import trust
 
 

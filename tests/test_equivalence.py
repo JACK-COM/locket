@@ -7,7 +7,6 @@ from pathlib import Path
 
 import tests.harness  # noqa: F401  (puts the source under test on sys.path)
 
-import memscan  # noqa: E402
 import shellwrites  # noqa: E402
 import paths  # noqa: E402
 import claims  # noqa: E402
@@ -119,7 +118,7 @@ class Equivalence(unittest.TestCase):
                 swap = {edited: _prose(rnd, 2)}
                 ref = {k: v for k, v in docs.items() if k != gone or k == edited}
                 ref.update(swap)
-                self.assertEqual(claims.score_against(text, index, hide=lambda n: n == gone, extra=swap),
+                self.assertEqual(claims.score_against(text, index, hide=lambda n, gone=gone: n == gone, extra=swap),
                                  score_reference(text, ref), repr((text, docs, gone, swap)))
 
     def test_subtract_archived(self):
@@ -133,7 +132,7 @@ class Equivalence(unittest.TestCase):
         rnd = random.Random(11)
         for _ in range(CASES):
             cmd = " ".join(rnd.choice(SHELL) for _ in range(rnd.randint(1, 14)))
-            for pat, start in zip(shellwrites.BASH_WRITE, shellwrites.BASH_WRITE_STARTS):
+            for pat, start in zip(shellwrites.BASH_WRITE, shellwrites.BASH_WRITE_STARTS, strict=True):
                 got = [(m.start("p"), m.group("p")) for m in shellwrites.write_matches(pat, start, cmd)]
                 want = [(m.start("p"), m.group("p")) for m in pat.finditer(cmd)]
                 self.assertEqual(got, want, f"{pat.pattern!r} on {cmd!r}")

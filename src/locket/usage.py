@@ -207,7 +207,7 @@ def read_hermes(db, notes=None):
                 q = (f"SELECT started_at, {'cwd' if 'cwd' in have else 'NULL'}, "
                      f"{'model' if 'model' in have else 'NULL'}, id, {', '.join(use)} FROM sessions")
             for rec in con.execute(q):
-                v = dict(zip(["started_at", "cwd", "model", "id", *use], rec))
+                v = dict(zip(["started_at", "cwd", "model", "id", *use], rec, strict=True))
                 r = rows[(_day(v["started_at"]), _project(v.get("cwd")), v.get("model") or "")]
                 r["_sessions"].add(v.get("id"))
                 for c in use:

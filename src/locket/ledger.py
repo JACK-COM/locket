@@ -107,7 +107,7 @@ def check_ledger_rows(schema: dict, header: list[str], rows: list[list[str]], fi
         if len(row) != len(header):
             out.append(f"row {n}: {len(row)} fields, header has {len(header)}")
             continue
-        val = lambda c: row[idx[c]].strip() if c in idx else None
+        val = lambda c, row=row: row[idx[c]].strip() if c in idx else None
         for c in schema.get("required", []) or []:
             if val(c) == "":
                 out.append(f"row {n}: {c} is required and is empty")

@@ -334,7 +334,7 @@ def check_entries(row, label, cfg, flag):
             row("ok", f"{label} entries", "every Locket entry, under every event, runs")
 
 
-def checks(m, row):
+def checks(m, row):  # noqa: C901
     """Doctor's rows for Claude Code: its hooks registered and firing, their latency on the real stores, every entry runnable, the trigger rows, the usage recorder."""
     import probes
     # a store trusted by convention has no pin, so a rows file appearing in one is named

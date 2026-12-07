@@ -95,7 +95,7 @@ def _closers(command):
 
 
 @lru_cache(maxsize=8)
-def scan(command):
+def scan(command):  # noqa: C901
     """The heredocs, quoted spans and comments in `command`. Cached because one hook
     call reads the same command through several guards."""
     n = len(command)

@@ -17,7 +17,6 @@ from pathlib import Path
 import tests.harness  # noqa: F401  (puts the source under test on sys.path)
 
 import bashguard  # noqa: E402
-import memscan  # noqa: E402
 import shellwrites  # noqa: E402
 import pywrites  # noqa: E402
 import gate  # noqa: E402

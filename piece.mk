@@ -1,13 +1,21 @@
-# GENERATED from panoply-lib/piece.mk (e7aae81) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/piece.mk (4361fcb) by sync.sh: edit the source and rerun sync.sh, never this copy.
 # The targets every Panoply piece's makefile shares. A piece sets PIECE and VERSION_FILE,
 # includes this file, then adds its own `test`; sync.sh stamps a copy into each piece, so a
 # piece builds without panoply-lib beside it.
-.PHONY: help test typecheck version version-patch version-minor version-major _bump-version
+.PHONY: help test typecheck lint lint-debt version version-patch version-minor version-major _bump-version
 .SILENT:
 .DEFAULT_GOAL := help
 
-# Pinned, so a mypy release never fails a commit the code did not change.
+# Pinned, so a mypy or ruff release never fails a commit the code did not change. Every
+# piece requires Python 3.11 or later (pyproject.toml), which ruff reads as the target.
 MYPY ?= uvx --quiet --from mypy==2.4.1 mypy
+RUFF ?= uvx --quiet --from ruff==0.17.6 ruff
+# Pyflakes (unused and undefined names), bugbear (likely bugs) and a complexity ceiling.
+# A function over the ceiling carries `# noqa: C901` until it is split, so the debt stays
+# countable (`make lint-debt`); lower the ceiling as the marks go.
+LINT_RULES ?= F,B,C901
+LINT_COMPLEXITY ?= 20
+LINT_PATHS ?= src tests
 
 help: ## | List all available commands
 	echo "Available commands in this makefile"
@@ -17,6 +25,12 @@ help: ## | List all available commands
 
 typecheck: ## | Type-check the source as Python 3.11 reads it ([tool.mypy] in pyproject.toml)
 	$(MYPY)
+
+lint: ## | Lint src and tests: unused names, likely bugs, functions over the complexity ceiling
+	$(RUFF) check --quiet --select $(LINT_RULES) --config lint.mccabe.max-complexity=$(LINT_COMPLEXITY) $(LINT_PATHS)
+
+lint-debt: ## | List every function over the complexity ceiling, marked or not
+	$(RUFF) check --select C901 --config lint.mccabe.max-complexity=$(LINT_COMPLEXITY) --ignore-noqa --output-format concise $(LINT_PATHS); [ $$? -le 1 ]   # 1 is findings; 2 is ruff failing
 
 version-patch: ## | Release the next PATCH version: stamp, test, tag, push, move the formula
 	@$(MAKE) _bump-version BUMP=patch

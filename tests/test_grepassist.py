@@ -52,7 +52,7 @@ class GrepAssist(StoreCase):
             assert paths.PATHS.grepassist_log.stat().st_mode & 0o777 in (0o600, 0o644), paths.PATHS.grepassist_log.stat().st_mode
             fresh = logdir / "hook.csv"
             nowhere = Path(tempfile.mkdtemp(dir=self.tmp))
-            for cmd, reason in (("grep -rn 'a fact here' .", "no-corpus"), ("echo hi", None)):
+            for cmd, _reason in (("grep -rn 'a fact here' .", "no-corpus"), ("echo hi", None)):
                 payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(nowhere),
                                       "tool_input": {"command": cmd}})
                 r = subprocess.run([sys.executable, str(SRC / "memscan.py"), "grepassist"], input=payload,

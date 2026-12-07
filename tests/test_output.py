@@ -11,7 +11,6 @@ from pathlib import Path
 
 from tests.harness import CMD, SRC
 from tests.test_trust import grant
-import fsio  # noqa: E402
 
 
 class Output(unittest.TestCase):

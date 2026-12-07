@@ -222,7 +222,7 @@ class Stores(StoreCase):
             assert scaffold.scaffold_ledgers(store, "Brain") == 0
         assert not (store / "RULINGS-Brain.csv").exists(), "a second RULINGS ledger split the store's rows"
         assert "RULINGS-Old.csv" in {e["path"] for e in trust.read_manifest(store)["sources"]}
-        for pattern, _g, _ in scaffold.LEDGER_FILES:
+        for _pattern, _g, _ in scaffold.LEDGER_FILES:
             for f in store.glob(_g):
                 f.unlink()
         # a manifest it cannot parse, or `sources` that is not a list, is refused and never rewritten

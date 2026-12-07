@@ -342,7 +342,7 @@ def _build_index(root, quiet=False):
             dim = dim or len(vs[0])
             if len(vs[0]) != dim:                       # model changed under us
                 return _full_rebuild(root, per_file, fp, quiet)
-            fresh = dict(zip(uniq, _embed.normalise(vs)))
+            fresh = dict(zip(uniq, _embed.normalise(vs), strict=True))
         for label, text in rows:
             if text in fresh:
                 parts.append(fresh[text][None])
@@ -541,7 +541,7 @@ def rank(statement, root, top=5, per_file=True, quiet=False, idx=None, lexical=T
         # Name from the ITEM, never from the group key: a row's key is its integer
         # position, so returning the key printed a bare index where the label belongs.
         return [(c, items[i][0], items[i][1]) for _, (c, i) in rows]
-    scored = sorted(zip(scores, range(len(scores))), reverse=True)
+    scored = sorted(zip(scores, range(len(scores)), strict=True), reverse=True)
     return [(c, items[i][0], items[i][1]) for c, i in scored[:top]]
 
 

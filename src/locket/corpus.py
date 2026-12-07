@@ -652,7 +652,7 @@ def _own_archive_md(root: Path) -> Iterator[Path]:
         a = d / "archive"
         if a.is_dir() and not a.is_symlink() and not manifest.has_manifest(a):
             found = []
-            for dirpath, dirnames, filenames in os.walk(a):     # never through a linked directory
+            for dirpath, _dirnames, filenames in os.walk(a):     # never through a linked directory
                 found += [Path(dirpath) / n for n in filenames
                           if n.endswith(".md") and fsio.regular(Path(dirpath) / n)]
                 if len(found) > fsio.MAX_STORE_FILES:

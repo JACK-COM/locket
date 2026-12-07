@@ -352,7 +352,7 @@ class SameNamedCsvs(StoreCase):
         store.mkdir()
         files = [store / "RULINGS.csv", other / "RULINGS.csv"]
         other.mkdir(parents=True, exist_ok=True)
-        for f, area in zip(files, areas):
+        for f, area in zip(files, areas, strict=True):
             f.write_text(f'Ruling,Area\n"A ruling of area {area} living in {f.parent.name} alone.",{area}\n')
         (store / manifest.MANIFEST).write_text(json.dumps({"sources": [
             {"path": str(f), "text": "Ruling", "label": "Area"} for f in files]}))
@@ -422,7 +422,7 @@ class SameNamedCsvs(StoreCase):
     def _pair_store(self, areas=("a1", "b1")):
         """Exactly two registered CSVs sharing a name, the reported case, with distinct Areas."""
         store = self.tmp / "pairstore"
-        for d, area in zip(("a", "b"), areas):
+        for d, area in zip(("a", "b"), areas, strict=True):
             (store / d).mkdir(parents=True)
             (store / d / "RULINGS.csv").write_text(
                 f'Ruling,Area\n"The only ruling the {d} table holds, area {area}.",{area}\n')

@@ -85,14 +85,14 @@ def show():
     state = _index_state()
     behind = [s for s in state if s[2] != "current"]
     print(f"\nindexes: {len(state)} store(s), {len(state) - len(behind)} current")
-    for name, root, st in behind:
+    for name, _root, st in behind:
         print(f"  {name:20s} {st}")
     if behind:
         print("  rebuild with:  locket index all   (hooks stay silent for these until then)")
     return 1 if findings else 0
 
 
-def _set_embed(args):
+def _set_embed(args):  # noqa: C901
     import _embed
     import _settings
     import configure

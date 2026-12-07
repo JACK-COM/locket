@@ -2,6 +2,7 @@
 and if so the files a store's index ranks closest to it, injected beside the grep's own
 result.
 """
+import itertools
 import os
 import re
 import shlex
@@ -30,7 +31,7 @@ def prose_like(pattern):
 GREP_VERBS = {"grep", "egrep", "rg", "ugrep"}
 
 
-def grep_words(cmd, cwd=None, _nested=False):
+def grep_words(cmd, cwd=None, _nested=False):  # noqa: C901
     """(pattern, path words) for the grep in a shell command, or None when it runs none.
 
     Only a grep's own words count: the command is split at `;`, `&&`, `|` and redirects
@@ -53,7 +54,7 @@ def grep_words(cmd, cwd=None, _nested=False):
     verbs = [k for k, t in enumerate(toks) if os.path.basename(t) in GREP_VERBS]
     if not verbs:
         if not _nested:
-            for flag, t in zip(toks, toks[1:]):
+            for flag, t in itertools.pairwise(toks):
                 if re.fullmatch(r"-[A-Za-z]*c", flag):
                     got = grep_words(t, cwd, True)
                     if got:
