@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/piece.mk (311a244) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/piece.mk (e7aae81) by sync.sh: edit the source and rerun sync.sh, never this copy.
 # The targets every Panoply piece's makefile shares. A piece sets PIECE and VERSION_FILE,
 # includes this file, then adds its own `test`; sync.sh stamps a copy into each piece, so a
 # piece builds without panoply-lib beside it.
@@ -30,8 +30,8 @@ version-major: ## | Release the next MAJOR version: stamp, test, tag, push, move
 version: version-patch ## | Alias for version-patch (the common release)
 
 # `__version__` in VERSION_FILE is the one home (pyproject.toml reads it at build time), so
-# the next version is computed from it and handed to scripts/release.sh, which owns every
-# step after that and refuses a dirty tree or an existing tag.
+# the next version is computed from it and handed to scripts/release.sh, whose
+# panoply-lib/release.sh owns every step after that and refuses a dirty tree or an existing tag.
 _bump-version:
 	@NEXT=$$(python3 -c "import re,sys; \
 		v=re.search(r'^__version__ = \"(\d+)\.(\d+)\.(\d+)\"', open('$(VERSION_FILE)').read(), re.M); \

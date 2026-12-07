@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/fsio.py (e3f0644) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/fsio.py (e7aae81) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """fsio: whole-file writes and lock files for every Panoply piece.
 
 `write_json` replaces a file whole or not at all and makes the rename durable; `lock_file`
@@ -64,8 +64,14 @@ def lock_file(held, wait, timed_out):
     holder, and deleting a held lock file would let a second process lock a fresh one."""
     held = Path(held)
     held.parent.mkdir(parents=True, exist_ok=True)
+    # a planted link raises OSError (ELOOP) here, which a caller reports as it does a full disk
     fd = os.open(held, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
-    with open(fd, "w") as f:
+    try:
+        f = open(fd, "w")
+    except BaseException:
+        os.close(fd)
+        raise
+    with f:
         deadline = time.monotonic() + wait
         while True:
             try:

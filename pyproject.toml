@@ -39,7 +39,7 @@ ignore_missing_imports = true
 check_untyped_defs = true
 
 [[tool.mypy.overrides]]
-module = ["_embed", "_settings", "_manifest_schema"]
+module = ["_embed", "_settings", "_manifest_schema", "_fsio"]
 follow_imports = "skip"
 
 # Modules whose every function is annotated; a module joins once it is.
