@@ -198,14 +198,17 @@ def read_hermes(db, notes=None):
             per_model = {r[1] for r in con.execute("PRAGMA table_info(session_model_usage)")}
             if "started_at" not in have:
                 raise sqlite3.OperationalError("no sessions.started_at")
+            # joined as one list, so a table holding no token column still reads its sessions
             if {"session_id", "model"} <= per_model:
                 use = [c for c in cols if c in per_model]
-                q = (f"SELECT s.started_at, s.{'cwd' if 'cwd' in have else 'NULL'}, u.model, u.session_id, "
-                     f"{', '.join('u.' + c for c in use)} FROM session_model_usage u JOIN sessions s ON s.id = u.session_id")
+                sel = ["s.started_at", "s.cwd" if "cwd" in have else "NULL", "u.model", "u.session_id",
+                       *("u." + c for c in use)]
+                q = f"SELECT {', '.join(sel)} FROM session_model_usage u JOIN sessions s ON s.id = u.session_id"
             else:
                 use = [c for c in cols if c in have]
-                q = (f"SELECT started_at, {'cwd' if 'cwd' in have else 'NULL'}, "
-                     f"{'model' if 'model' in have else 'NULL'}, id, {', '.join(use)} FROM sessions")
+                sel = ["started_at", "cwd" if "cwd" in have else "NULL", "model" if "model" in have else "NULL",
+                       "id", *use]
+                q = f"SELECT {', '.join(sel)} FROM sessions"
             for rec in con.execute(q):
                 v = dict(zip(["started_at", "cwd", "model", "id", *use], rec, strict=True))
                 r = rows[(_day(v["started_at"]), _project(v.get("cwd")), v.get("model") or "")]

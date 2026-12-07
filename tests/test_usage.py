@@ -59,6 +59,20 @@ def _suite():
         con.commit()    # left open, so the WAL file exists while it is read
         old = us.read_hermes(old_db)
         assert [(k[2], v["input"], v["output"]) for k, v in old.items()] == [("glm", 7, 3)], dict(old)
+        bare_db, bare_notes = t / "bare.db", []
+        con = sqlite3.connect(bare_db)     # no token column at all: its sessions still count
+        con.execute("CREATE TABLE sessions (id TEXT, started_at REAL)")
+        con.execute("INSERT INTO sessions VALUES ('h2', ?)", (time.time(),))
+        con.commit(); con.close()
+        bare = us.read_hermes(bare_db, bare_notes)
+        assert not bare_notes and [len(v["_sessions"]) for v in bare.values()] == [1], (bare_notes, dict(bare))
+        con = sqlite3.connect(bare_db)     # the per-model table too, still with no cwd and no token column
+        con.execute("CREATE TABLE session_model_usage (session_id TEXT, model TEXT)")
+        con.execute("INSERT INTO session_model_usage VALUES ('h2', 'glm')")
+        con.commit(); con.close()
+        bare = us.read_hermes(bare_db, bare_notes)
+        assert not bare_notes and [(k[2], len(v["_sessions"])) for k, v in bare.items()] == [("glm", 1)], \
+            (bare_notes, dict(bare))
 
         ledger = t / "usage.csv"
         rows, notes = us.record(proj.parent, db, ledger=ledger, quiet=True)
