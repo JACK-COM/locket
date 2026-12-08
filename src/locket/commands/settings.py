@@ -92,16 +92,70 @@ def show():
     return 1 if findings else 0
 
 
-def _set_embed(args):  # noqa: C901
+def _set_embed(args):
     import _embed
     import _settings
-    import configure
     keys = ("model", "ollama_host", "venv", "autostart")
     clearing = {k for k in keys if getattr(args, k) == "default"}
     changes = {k: getattr(args, k) for k in keys if getattr(args, k) not in (None, "default")}
     if not (changes or clearing or args.reset or args.index):
         print("nothing to change: name a setting (see `locket configure embedder -h`)", file=sys.stderr)
         return 2
+    rc = _refuse_embed_values(args, changes, clearing)
+    if rc is not None:
+        return rc
+    outcome: dict[str, object] = {}
+    change = lambda data, findings: _change(args, changes, clearing, data, findings, outcome)
+    try:
+        if args.dry_run:
+            change(*_settings.load())
+        else:
+            written = _settings.update(change)
+            if "rc" not in outcome:
+                print(f"wrote {_settings.path()}" if written else "no change to write")
+    except TimeoutError as e:
+        print(f"not written: {e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"cannot write {_settings.path()}: {e}", file=sys.stderr)
+        return 1
+    if "rc" in outcome:
+        return outcome["rc"]
+    if args.shared:
+        _note_overrides(changes, clearing, args.reset)
+    show()
+    if args.index:
+        import memfind
+        print("\nre-indexing every store with the new settings")
+        rc = memfind.main(["memfind.py", "--index", "all"])
+        name = _embed.resolve_backend()[0]
+        if name != "ollama":
+            print(f"warning: ollama did not answer, so the stores were indexed in-process with "
+                  f"{_embed.ONNX_MODEL}, not {_embed.MODEL}; run `locket index all` once ollama is up",
+                  file=sys.stderr)
+        return rc
+    return 0
+
+
+def _note_overrides(changes, clearing, reset):
+    """After a --global change, name each piece whose own setting keeps it from following."""
+    import _embed
+    import _settings
+    touched = set(changes) | clearing | (set(_embed.CONFIG_KEYS) if reset else set())
+    data = _settings.load()[0]
+    for k in sorted(touched):
+        for p in _settings.overriding(data, "embed", k, usable=_embed.usable):
+            print(f"note: {p} sets its own {k}, so this change does not reach {p}; "
+                  f"`{p} configure embedder --{k.replace('_', '-')} default` makes it follow the global one")
+
+
+def _refuse_embed_values(args, changes, clearing):
+    """The exit code for a value that cannot take effect or that a person must approve, else
+    None. Makes a --venv absolute in `changes`, since a hook resolves a relative path against
+    its own cwd."""
+    import _embed
+    import _settings
+    import configure
     empty = [k for k, v in changes.items() if v == ""]
     if empty:
         print(f"--{empty[0].replace('_', '-')} is empty; pass `default` to remove the setting", file=sys.stderr)
@@ -138,42 +192,7 @@ def _set_embed(args):  # noqa: C901
             print(msg, file=sys.stderr)
         if not ok:
             return 1
-    outcome: dict[str, object] = {}
-    change = lambda data, findings: _change(args, changes, clearing, data, findings, outcome)
-    try:
-        if args.dry_run:
-            change(*_settings.load())
-        else:
-            written = _settings.update(change)
-            if "rc" not in outcome:
-                print(f"wrote {_settings.path()}" if written else "no change to write")
-    except TimeoutError as e:
-        print(f"not written: {e}", file=sys.stderr)
-        return 1
-    except OSError as e:
-        print(f"cannot write {_settings.path()}: {e}", file=sys.stderr)
-        return 1
-    if "rc" in outcome:
-        return outcome["rc"]
-    if args.shared:
-        touched = set(changes) | clearing | (set(_embed.CONFIG_KEYS) if args.reset else set())
-        data = _settings.load()[0]
-        for k in sorted(touched):
-            for p in _settings.overriding(data, "embed", k, usable=_embed.usable):
-                print(f"note: {p} sets its own {k}, so this change does not reach {p}; "
-                      f"`{p} configure embedder --{k.replace('_', '-')} default` makes it follow the global one")
-    show()
-    if args.index:
-        import memfind
-        print("\nre-indexing every store with the new settings")
-        rc = memfind.main(["memfind.py", "--index", "all"])
-        name = _embed.resolve_backend()[0]
-        if name != "ollama":
-            print(f"warning: ollama did not answer, so the stores were indexed in-process with "
-                  f"{_embed.ONNX_MODEL}, not {_embed.MODEL}; run `locket index all` once ollama is up",
-                  file=sys.stderr)
-        return rc
-    return 0
+    return None
 
 
 def _change(args, changes, clearing, data, findings, outcome):

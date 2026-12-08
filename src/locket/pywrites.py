@@ -235,15 +235,10 @@ class _PyWrites:
                 return self.fold(receiver(e), seen)
         return None
 
-    def _calls(self, tree):  # noqa: C901
+    def _calls(self, tree):
         callees = {id(c.func) for c in ast.walk(tree) if isinstance(c, ast.Call)}
         for n in ast.walk(tree):
-            # a writer handed on as a value (`o = open`, `map(open, …)`) is called unseen
-            if isinstance(n, (ast.Name, ast.Attribute)) and isinstance(n.ctx, ast.Load) \
-                    and id(n) not in callees:
-                name = self.canon(n) if isinstance(n, ast.Attribute) else self.aliases.get(n.id, n.id)
-                if name in _PY_WRITE_FUNCS or (name or "").lstrip(".") in _PY_WRITE_METHODS:
-                    self.decided, self.writes = False, True
+            self._passed_writer(n, callees)
             if not isinstance(n, ast.Call):
                 continue
             name = self.canon(n.func)
@@ -289,19 +284,30 @@ class _PyWrites:
                     or name in _PY_PURE_FUNCS or ("." in name.lstrip(".") and name.rsplit(".", 1)[0] in _PY_PURE_MODULES)):
                 self._unknown(n)                          # `x.copy(a, b)` is not dict.copy()
                 continue
-            if dest is None:
-                continue
-            self.writes = True
-            v = self.fold(dest)
-            if v is None:
-                self.decided = False
-                continue
-            for x in v:
-                head = x.rsplit("/", 1)[0] if "/" in x else ""
-                if x.startswith(HOLE) or HOLE in head:
-                    self.decided = False                  # the directory itself is unknown
-                else:
-                    self.targets.append(x)
+            if dest is not None:
+                self._record_dest(dest)
+
+    def _passed_writer(self, n, callees):
+        """A writer handed on as a value (`o = open`, `map(open, …)`) is called unseen."""
+        if isinstance(n, (ast.Name, ast.Attribute)) and isinstance(n.ctx, ast.Load) \
+                and id(n) not in callees:
+            name = self.canon(n) if isinstance(n, ast.Attribute) else self.aliases.get(n.id, n.id)
+            if name in _PY_WRITE_FUNCS or (name or "").lstrip(".") in _PY_WRITE_METHODS:
+                self.decided, self.writes = False, True
+
+    def _record_dest(self, dest):
+        """A write to expression `dest`: its folded paths become targets, or undecided."""
+        self.writes = True
+        v = self.fold(dest)
+        if v is None:
+            self.decided = False
+            return
+        for x in v:
+            head = x.rsplit("/", 1)[0] if "/" in x else ""
+            if x.startswith(HOLE) or HOLE in head:
+                self.decided = False                  # the directory itself is unknown
+            else:
+                self.targets.append(x)
 
     def _mdish(self, e, seen=()):
         """Whether expression `e` can evaluate to a `.md` path: a literal or f-string

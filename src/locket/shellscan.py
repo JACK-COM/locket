@@ -95,11 +95,14 @@ def _closers(command):
 
 
 @lru_cache(maxsize=8)
-def scan(command):  # noqa: C901
+def scan(command):
     """The heredocs, quoted spans and comments in `command`. Cached because one hook
     call reads the same command through several guards."""
     n = len(command)
-    docs, quoted, comments, pending = [], [], [], []
+    docs: list[Heredoc] = []
+    quoted: list[tuple[int, int]] = []
+    comments: list[tuple[int, int]] = []
+    pending: list[tuple] = []
     # Enclosing contexts: "dq" (double quotes), "sub" (`$(` or `(`), "bt" (backticks),
     # "expand" (`${...}` or `$[...]`, closed by `}` or `]`), each with its start. Inside
     # "dq" only `\`, `"`, `$(`, `${` and backticks mean anything; inside "expand" no
@@ -116,33 +119,7 @@ def scan(command):  # noqa: C901
         c = command[i]
         top = stack[-1][0] if stack else None
         if top in ("dq", "expand"):
-            if c == "\\":
-                i += 2
-            elif top == "dq" and c == '"':
-                quoted.append((stack.pop()[1] + 1, i))
-                i += 1
-            elif top == "expand" and c == stack[-1][2]:
-                stack.pop()
-                i += 1
-            elif top == "expand" and c == "'":
-                j = command.find("'", i + 1)
-                i = n if j < 0 else j + 1
-            elif top == "expand" and c == '"':
-                stack.append(("dq", i))
-                i += 1
-            elif command.startswith(("${", "$["), i):
-                stack.append(("expand", i, "}" if command[i + 1] == "{" else "]"))
-                i += 2
-            elif command.startswith("$((", i) and (e := arith_end(i + 1)):
-                i = e
-            elif command.startswith("$(", i):
-                stack.append(("sub", i))
-                i += 2
-            elif c == "`":
-                stack.append(("bt", i))
-                i += 1
-            else:
-                i += 1
+            i = _step_quoted(command, i, stack, quoted, arith_end)
             continue
         if c == "\\":
             i += 2
@@ -186,41 +163,93 @@ def scan(command):  # noqa: C901
         elif command.startswith("<<<", i):
             i += 3                                  # a herestring has no body
         elif command.startswith("<<", i):
-            dash = command.startswith("<<-", i)
-            j = i + (3 if dash else 2)
-            while j < n and command[j] in " \t":
-                j += 1
-            word, wq, j = _word(command, j)
-            if _DELIMITER.fullmatch(word):
-                pending.append((i, word, dash, wq))
-                i = j
-            else:
-                i += 2                              # a shift, or a word bash may not read as one
+            i = _open_heredoc(command, i, pending)
 
         elif c == "\n" and pending:
-            i += 1
-            for start, word, dash, wq in pending:
-                body = i
-                while i < n:
-                    e = command.find("\n", i)
-                    e = n if e < 0 else e
-                    line = command[i:e]
-                    if (line.lstrip("\t") if dash else line) == word:
-                        docs.append(Heredoc(start, word, dash, wq, body, i, min(e + 1, n)))
-                        i = e + 1
-                        break
-                    i = e + 1
-                else:
-                    docs.append(Heredoc(start, word, dash, wq, body, n, n))
+            i = _read_heredocs(command, i + 1, pending, docs)
             pending = []
         else:
             i += 1
+    _close_at_end(n, stack, pending, quoted, docs)
+    return Scan(tuple(docs), tuple(quoted), tuple(comments))
+
+
+def _close_at_end(n, stack, pending, quoted, docs):
+    """At the end of a command of length `n`: an unclosed quote runs to the end, and a
+    heredoc whose body never began is empty there."""
     for entry in stack:
         if entry[0] == "dq":
-            quoted.append((entry[1] + 1, n))        # an unclosed quote runs to the end
+            quoted.append((entry[1] + 1, n))
     for start, word, dash, wq in pending:
         docs.append(Heredoc(start, word, dash, wq, n, n, n))
-    return Scan(tuple(docs), tuple(quoted), tuple(comments))
+
+
+def _step_quoted(command, i, stack, quoted, arith_end):
+    """One step inside a double quote or a `${`/`$[` expansion: past the character at `i`,
+    closing or opening a context on `stack`; returns the next index."""
+    n = len(command)
+    c = command[i]
+    top = stack[-1][0]
+    if c == "\\":
+        return i + 2
+    if top == "dq" and c == '"':
+        quoted.append((stack.pop()[1] + 1, i))
+        return i + 1
+    if top == "expand" and c == stack[-1][2]:
+        stack.pop()
+        return i + 1
+    if top == "expand" and c == "'":
+        j = command.find("'", i + 1)
+        return n if j < 0 else j + 1
+    if top == "expand" and c == '"':
+        stack.append(("dq", i))
+        return i + 1
+    if command.startswith(("${", "$["), i):
+        stack.append(("expand", i, "}" if command[i + 1] == "{" else "]"))
+        return i + 2
+    if command.startswith("$((", i) and (e := arith_end(i + 1)):
+        return e
+    if command.startswith("$(", i):
+        stack.append(("sub", i))
+        return i + 2
+    if c == "`":
+        stack.append(("bt", i))
+    return i + 1
+
+
+def _open_heredoc(command, i, pending):
+    """At a `<<` that is not a herestring: queue its heredoc on `pending` when a delimiter
+    word follows, and return the index past it; otherwise past the `<<` alone."""
+    n = len(command)
+    dash = command.startswith("<<-", i)
+    j = i + (3 if dash else 2)
+    while j < n and command[j] in " \t":
+        j += 1
+    word, wq, j = _word(command, j)
+    if _DELIMITER.fullmatch(word):
+        pending.append((i, word, dash, wq))
+        return j
+    return i + 2                                # a shift, or a word bash may not read as one
+
+
+def _read_heredocs(command, i, pending, docs):
+    """Read the body of each pending heredoc from line start `i`, in order, appending each
+    to `docs`; returns the index past the last delimiter line, or the end."""
+    n = len(command)
+    for start, word, dash, wq in pending:
+        body = i
+        while i < n:
+            e = command.find("\n", i)
+            e = n if e < 0 else e
+            line = command[i:e]
+            if (line.lstrip("\t") if dash else line) == word:
+                docs.append(Heredoc(start, word, dash, wq, body, i, min(e + 1, n)))
+                i = e + 1
+                break
+            i = e + 1
+        else:
+            docs.append(Heredoc(start, word, dash, wq, body, n, n))
+    return i
 
 
 def heredocs(command):

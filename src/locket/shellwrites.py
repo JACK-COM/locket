@@ -256,7 +256,7 @@ def _unlisted_commands(command):
     return out
 
 
-def bash_write_targets(command, cwd):  # noqa: C901
+def bash_write_targets(command, cwd):
     """(blocking, opaque, unlisted) corpus files a Bash command appears to write;
     `unlisted` pairs each with the command word outside BASH_READERS that takes it.
 
@@ -301,6 +301,27 @@ def bash_write_targets(command, cwd):  # noqa: C901
     # gate's regex does not spell (`write_bytes`, mode `'wb'`) is still seen. Where every
     # destination folds and every call is known, its folded targets are the answer;
     # otherwise it gets the token scan below, as does all text outside a read program.
+    chars = _scan_python_programs(command, resolve, flag)
+    rest = "".join(chars)
+    if BASH_WRITE_OPAQUE.search(rest):
+        for m in re.finditer(r"[\w./~-]+\.md", rest):
+            flag(resolve(m.group(), m.start()))
+    unlisted = []
+    for word, tok, pos, inplace in _unlisted_commands(command):
+        hit = resolve(tok, pos)
+        if not hit or hit[0] in blocking:
+            continue
+        if inplace and hit[1]:                  # a literal path, edited in place: decidable
+            blocking.append(hit[0])
+        elif hit[0] not in opaque:
+            unlisted.append((word, hit[0]))
+    return blocking, opaque, unlisted
+
+
+def _scan_python_programs(command, resolve, flag):
+    """Flag every corpus file the Python programs in `command` that parse may write, and
+    return the command's characters with each read program blanked, so the token scan
+    that follows sees only the text outside them."""
     chars = list(command)
     for src, start, end, unreadable in pywrites.programs(command):
         w = None if unreadable else pywrites.writes(src)
@@ -323,17 +344,4 @@ def bash_write_targets(command, cwd):  # noqa: C901
                     flag(resolve(tok, start + m.start()))
                     for base in w.bases:
                         flag(resolve(pywrites.join_path(base, tok), start + m.start()))
-    rest = "".join(chars)
-    if BASH_WRITE_OPAQUE.search(rest):
-        for m in re.finditer(r"[\w./~-]+\.md", rest):
-            flag(resolve(m.group(), m.start()))
-    unlisted = []
-    for word, tok, pos, inplace in _unlisted_commands(command):
-        hit = resolve(tok, pos)
-        if not hit or hit[0] in blocking:
-            continue
-        if inplace and hit[1]:                  # a literal path, edited in place: decidable
-            blocking.append(hit[0])
-        elif hit[0] not in opaque:
-            unlisted.append((word, hit[0]))
-    return blocking, opaque, unlisted
+    return chars

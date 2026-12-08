@@ -31,7 +31,7 @@ def prose_like(pattern):
 GREP_VERBS = {"grep", "egrep", "rg", "ugrep"}
 
 
-def grep_words(cmd, cwd=None, _nested=False):  # noqa: C901
+def grep_words(cmd, cwd=None, _nested=False):
     """(pattern, path words) for the grep in a shell command, or None when it runs none.
 
     Only a grep's own words count: the command is split at `;`, `&&`, `|` and redirects
@@ -67,30 +67,7 @@ def grep_words(cmd, cwd=None, _nested=False):  # noqa: C901
         return os.path.exists(os.path.join(cwd or os.getcwd(), w))
 
     for i in verbs:
-        seg: list[str] = []
-        for t in toks[i + 1:]:
-            if t and not t.strip("();<>|&"):   # an operator ends the grep's words
-                if t[0] in "<>" and seg and seg[-1].isdigit():
-                    seg.pop()               # the `2` of `2>/dev/null` is a descriptor, not a word
-                break
-            seg.append(t)
-        flagged, positional, opts, it, after_opt = None, [], True, iter(seg), False
-        for w in it:
-            # whether the word before this one was an option that could take it as a value
-            follows_opt = after_opt
-            after_opt = opts and w.startswith("-") and w not in ("-", "--") and "=" not in w
-            attached = re.fullmatch(r"-[A-Za-z]*e(.+)", w, re.S) if opts else None
-            if opts and w == "--":
-                opts = False
-            elif opts and w.startswith("--regexp="):
-                flagged = flagged or w.partition("=")[2]
-            elif opts and (w == "--regexp" or re.fullmatch(r"-[A-Za-z]*e", w)):
-                value = next(it, None)      # consumed even when an earlier -e won
-                flagged = flagged or value
-            elif attached and not w.startswith("--"):
-                flagged = flagged or attached.group(1)
-            elif not (opts and w.startswith("-") and w != "-"):
-                positional.append((w, follows_opt))
+        flagged, positional = _grep_args(_grep_segment(toks, i))
         if flagged:
             return flagged, [w for w, _ in positional][::-1]
         # The pattern is the FIRST word that can be one: a path, a bare count (`-A 12`) and a
@@ -105,6 +82,41 @@ def grep_words(cmd, cwd=None, _nested=False):  # noqa: C901
         if at is not None and prose_like(positional[at][0]):
             return positional[at][0], [w for w, _ in positional[at + 1:]][::-1]
     return "", []
+
+
+def _grep_segment(toks, i):
+    """The words after the grep verb at toks[i], up to the first shell operator."""
+    seg: list[str] = []
+    for t in toks[i + 1:]:
+        if t and not t.strip("();<>|&"):   # an operator ends the grep's words
+            if t[0] in "<>" and seg and seg[-1].isdigit():
+                seg.pop()               # the `2` of `2>/dev/null` is a descriptor, not a word
+            break
+        seg.append(t)
+    return seg
+
+
+def _grep_args(seg):
+    """(the first -e/--regexp value or None, [(word, follows an option)] for every other
+    non-option word), with `--` ending the options."""
+    flagged, positional, opts, it, after_opt = None, [], True, iter(seg), False
+    for w in it:
+        # whether the word before this one was an option that could take it as a value
+        follows_opt = after_opt
+        after_opt = opts and w.startswith("-") and w not in ("-", "--") and "=" not in w
+        attached = re.fullmatch(r"-[A-Za-z]*e(.+)", w, re.S) if opts else None
+        if opts and w == "--":
+            opts = False
+        elif opts and w.startswith("--regexp="):
+            flagged = flagged or w.partition("=")[2]
+        elif opts and (w == "--regexp" or re.fullmatch(r"-[A-Za-z]*e", w)):
+            value = next(it, None)      # consumed even when an earlier -e won
+            flagged = flagged or value
+        elif attached and not w.startswith("--"):
+            flagged = flagged or attached.group(1)
+        elif not (opts and w.startswith("-") and w != "-"):
+            positional.append((w, follows_opt))
+    return flagged, positional
 
 
 GREPASSIST_LOG_CAP = 1 << 20                # past this the file keeps its newest half

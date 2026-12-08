@@ -174,7 +174,7 @@ def health_error(verb, where, exc):
         pass
 
 
-def _fold_dead_markers(d=None, now=None):  # noqa: C901
+def _fold_dead_markers(d=None, now=None):
     """Count every run that ended without removing its marker, the trace of a run the host
     abandoned, and every deferred error, then remove those markers. Counted before removed:
     when the count cannot land, each marker is put back for a later fold, so evidence is
@@ -192,52 +192,8 @@ def _fold_dead_markers(d=None, now=None):  # noqa: C901
         names = sorted(os.listdir(marks))
     except OSError:
         return 0
-    plain = [n for n in names if not n.startswith(".")]
-    excess = len(plain) - HEALTH_MARKER_CAP
-    take = []                               # (original name, verb, age)
-    for i, n in enumerate(plain):
-        try:
-            start_ns, pid, verb = n.split("-", 2)
-            age = max(0.0, now - int(start_ns) / 1e9)   # a clock stepped back reads as young
-            pid = int(pid)
-        except ValueError:
-            take.append((n, "?", 0.0)); continue
-        if i < excess or verb.endswith("!error") or age > stale or not _pid_alive(pid):
-            take.append((n, verb, age))
-    for n in names:                         # claims and finished markers a dead process left
-        if not n.startswith("."):
-            continue
-        try:
-            old = now - (marks / n).stat().st_mtime > HEALTH_TEMP_AGE
-        except OSError:
-            continue
-        if n.startswith(".claim-") and old and n.count("-") >= 2:
-            orig = n.split("-", 2)[2]
-            try:
-                os.replace(marks / n, marks / orig)     # reclaimable like any marker
-                start_ns, _pid, verb = orig.split("-", 2)
-                take.append((orig, verb, max(0.0, now - int(start_ns) / 1e9)))
-            except (OSError, ValueError):
-                pass
-        elif n.startswith(".done-") and old:
-            try:
-                (marks / n).unlink()
-            except OSError:
-                pass
-    claimed = []
-    for n, verb, age in take:
-        c = marks / f".claim-{os.getpid()}-{n}"
-        try:
-            os.rename(marks / n, c)
-            os.utime(c)                     # a claim's age is time since claimed, not since the run began
-        except OSError:
-            continue                        # another fold claimed it
-        try:
-            detail = json.loads(c.read_text())
-            detail = detail if isinstance(detail, dict) else {}
-        except _UNREADABLE:
-            detail = {}
-        claimed.append((c, n, verb, age, detail))
+    take = _dead_markers(marks, names, now, stale) + _dead_leftovers(marks, names, now)
+    claimed = _claim_markers(marks, take)
     if claimed:
         def change(rec):
             for _c, _n, verb, age, detail in claimed:
@@ -304,6 +260,71 @@ class HookRun:
                 except OSError:
                     pass
         return False
+
+
+def _dead_markers(marks, names, now, stale):
+    """(name, verb, age) for every marker to fold: an error, a run past `stale` or whose
+    process is gone, one whose name does not parse, and the oldest past HEALTH_MARKER_CAP."""
+    plain = [n for n in names if not n.startswith(".")]
+    excess = len(plain) - HEALTH_MARKER_CAP
+    take = []
+    for i, n in enumerate(plain):
+        try:
+            start_ns, pid, verb = n.split("-", 2)
+            age = max(0.0, now - int(start_ns) / 1e9)   # a clock stepped back reads as young
+            pid = int(pid)
+        except ValueError:
+            take.append((n, "?", 0.0)); continue
+        if i < excess or verb.endswith("!error") or age > stale or not _pid_alive(pid):
+            take.append((n, verb, age))
+    return take
+
+
+def _dead_leftovers(marks, names, now):
+    """Claims and finished markers a dead process left: an old claim is put back under its
+    marker's name and returned to fold like any marker; an old finished marker is removed."""
+    take = []
+    for n in names:
+        if not n.startswith("."):
+            continue
+        try:
+            old = now - (marks / n).stat().st_mtime > HEALTH_TEMP_AGE
+        except OSError:
+            continue
+        if n.startswith(".claim-") and old and n.count("-") >= 2:
+            orig = n.split("-", 2)[2]
+            try:
+                os.replace(marks / n, marks / orig)     # reclaimable like any marker
+                start_ns, _pid, verb = orig.split("-", 2)
+                take.append((orig, verb, max(0.0, now - int(start_ns) / 1e9)))
+            except (OSError, ValueError):
+                pass
+        elif n.startswith(".done-") and old:
+            try:
+                (marks / n).unlink()
+            except OSError:
+                pass
+    return take
+
+
+def _claim_markers(marks, take):
+    """(claim path, name, verb, age, detail) for each marker this process claims by an atomic
+    rename; one another fold claimed first is skipped."""
+    claimed = []
+    for n, verb, age in take:
+        c = marks / f".claim-{os.getpid()}-{n}"
+        try:
+            os.rename(marks / n, c)
+            os.utime(c)                     # a claim's age is time since claimed, not since the run began
+        except OSError:
+            continue                        # another fold claimed it
+        try:
+            detail = json.loads(c.read_text())
+            detail = detail if isinstance(detail, dict) else {}
+        except _UNREADABLE:
+            detail = {}
+        claimed.append((c, n, verb, age, detail))
+    return claimed
 
 
 def health_report(d=None, fold=True, kinds=("killed", "errors")):

@@ -334,7 +334,7 @@ def check_entries(row, label, cfg, flag):
             row("ok", f"{label} entries", "every Locket entry, under every event, runs")
 
 
-def checks(m, row):  # noqa: C901
+def checks(m, row):
     """Doctor's rows for Claude Code: its hooks registered and firing, their latency on the real stores, every entry runnable, the trigger rows, the usage recorder."""
     import probes
     # a store trusted by convention has no pin, so a rows file appearing in one is named
@@ -359,67 +359,86 @@ def checks(m, row):  # noqa: C901
                 probe = probes.probe_hook(hooks["hook"])
                 if probe is True:
                     row("ok", "claude hooks", "registered, and the write hook fires on a known fork")
-                    for verb, what, lost in (("hook", "the write hook", "the write lands unchecked"),
-                                             ("grepassist", "grepassist", "the search runs without its neighbours")):
-                        if verb not in hooks:
-                            continue
-                        limit = hook_timeout(settings, verb)
-                        slow, opened = probes.hook_latency(hooks[verb], m.stores, limit, verb)
-                        label = f"{verb} latency"
-                        if opened is not None:
-                            row("fail", label, f"{what} failed open on {opened[0]}: {opened[1]}",
-                                "find the cause in that store (an unreadable file, a broken manifest)")
-                            continue
-                        if slow is None:
-                            continue
-                        name, secs = slow
-                        if secs >= limit:
-                            row("fail", label, f"{what} takes {secs:.0f}s or more on {name}, past its {limit:g}s "
-                                f"timeout: Claude Code abandons it and {lost}",
-                                "brew upgrade locket; if current, the store's walk is entering host state")
-                        elif secs > limit / 2:
-                            row("warn", label, f"{what} takes {secs:.1f}s on {name}, over half its {limit:g}s "
-                                f"timeout; past it, {lost}", "find what the store's walk enters that it should not")
-                        else:
-                            row("ok", label, f"{secs:.1f}s on the slowest store ({name}), inside its {limit:g}s timeout")
-                    # Only a registered source is scored row by row, so only sources are timed; the
-                    # largest three, because the slowest file need not be the largest.
-                    limit = hook_timeout(settings, "hook")
-                    timed, skipped, failed = [], [], None
-                    for target in [s for s in m.sizes if s[2] is not None][:3]:
-                        secs, problem, why = probes.csv_hook_latency(hooks["hook"], target, limit)
-                        if problem:
-                            failed = (target, problem)
-                            break
-                        if why:
-                            skipped.append(f"{target[1].name} ({why})")
-                        else:
-                            timed.append((secs, target))
-                            if secs >= limit:
-                                break
-                    fix = "choose a remedy against this reading (a faster scoring path, an index); never split the file"
-                    if failed:
-                        row("fail", "csv latency", f"the write hook failed on a row into {failed[0][1].name} in "
-                            f"{failed[0][0]}: {failed[1]}", "find the cause in that store")
-                    elif not timed:
-                        row("warn" if skipped else "ok", "csv latency",
-                            ("not timed: " + "; ".join(skipped)) if skipped else "no registered source CSV to time")
-                    if timed and not failed:
-                        secs, big = max(timed, key=lambda x: x[0])
-                        where = f"{big[1].name} in {big[0]} ({big[3] / 1048576:.1f} MB, slowest of {len(timed)} timed)"
-                        if secs >= limit:
-                            row("fail", "csv latency", f"the write hook takes {secs:.0f}s or more on a row into {where}, "
-                                f"past its {limit:g}s timeout: rows land unchecked", fix)
-                        elif secs > limit / 2:
-                            row("warn", "csv latency", f"the write hook takes {secs:.1f}s on a row into {where}, "
-                                f"over half its {limit:g}s timeout", fix)
-                        else:
-                            row("ok", "csv latency", f"{secs:.1f}s on a row into {where}, inside its {limit:g}s timeout")
+                    _hook_latency(m, row, settings, hooks)
+                    _csv_latency(m, row, settings, hooks)
                 else:
                     row("fail", "claude hooks", "registered, but the write hook " +
                         ("stayed silent on a known fork" if probe is False else f"failed: {probe}"),
                         f"run it by hand: {hooks['hook']}")
     check_entries(row, "claude", settings, "--hooks")
+    _check_triggers(row, settings)
+    _check_usage(row, settings)
+
+
+def _hook_latency(m, row, settings, hooks):
+    """A row per timed hook: how long it takes on the slowest store against its timeout."""
+    import probes
+    for verb, what, lost in (("hook", "the write hook", "the write lands unchecked"),
+                             ("grepassist", "grepassist", "the search runs without its neighbours")):
+        if verb not in hooks:
+            continue
+        limit = hook_timeout(settings, verb)
+        slow, opened = probes.hook_latency(hooks[verb], m.stores, limit, verb)
+        label = f"{verb} latency"
+        if opened is not None:
+            row("fail", label, f"{what} failed open on {opened[0]}: {opened[1]}",
+                "find the cause in that store (an unreadable file, a broken manifest)")
+            continue
+        if slow is None:
+            continue
+        name, secs = slow
+        if secs >= limit:
+            row("fail", label, f"{what} takes {secs:.0f}s or more on {name}, past its {limit:g}s "
+                f"timeout: Claude Code abandons it and {lost}",
+                "brew upgrade locket; if current, the store's walk is entering host state")
+        elif secs > limit / 2:
+            row("warn", label, f"{what} takes {secs:.1f}s on {name}, over half its {limit:g}s "
+                f"timeout; past it, {lost}", "find what the store's walk enters that it should not")
+        else:
+            row("ok", label, f"{secs:.1f}s on the slowest store ({name}), inside its {limit:g}s timeout")
+
+
+def _csv_latency(m, row, settings, hooks):
+    """How long the write hook takes on a row into the largest registered source CSVs."""
+    import probes
+    # Only a registered source is scored row by row, so only sources are timed; the
+    # largest three, because the slowest file need not be the largest.
+    limit = hook_timeout(settings, "hook")
+    timed, skipped, failed = [], [], None
+    for target in [s for s in m.sizes if s[2] is not None][:3]:
+        secs, problem, why = probes.csv_hook_latency(hooks["hook"], target, limit)
+        if problem:
+            failed = (target, problem)
+            break
+        if why:
+            skipped.append(f"{target[1].name} ({why})")
+        else:
+            timed.append((secs, target))
+            if secs >= limit:
+                break
+    fix = "choose a remedy against this reading (a faster scoring path, an index); never split the file"
+    if failed:
+        row("fail", "csv latency", f"the write hook failed on a row into {failed[0][1].name} in "
+            f"{failed[0][0]}: {failed[1]}", "find the cause in that store")
+    elif not timed:
+        row("warn" if skipped else "ok", "csv latency",
+            ("not timed: " + "; ".join(skipped)) if skipped else "no registered source CSV to time")
+    if timed and not failed:
+        secs, big = max(timed, key=lambda x: x[0])
+        where = f"{big[1].name} in {big[0]} ({big[3] / 1048576:.1f} MB, slowest of {len(timed)} timed)"
+        if secs >= limit:
+            row("fail", "csv latency", f"the write hook takes {secs:.0f}s or more on a row into {where}, "
+                f"past its {limit:g}s timeout: rows land unchecked", fix)
+        elif secs > limit / 2:
+            row("warn", "csv latency", f"the write hook takes {secs:.1f}s on a row into {where}, "
+                f"over half its {limit:g}s timeout", fix)
+        else:
+            row("ok", "csv latency", f"{secs:.1f}s on a row into {where}, inside its {limit:g}s timeout")
+
+
+def _check_triggers(row, settings):
+    """The trigger rows file: its hook registered, its rows clean, and the hook firing."""
+    import probes
     import trigger
     rows_path = trigger.rows_file(hosts.claude())
     if rows_path.is_file():
@@ -443,6 +462,10 @@ def checks(m, row):  # noqa: C901
                 row("fail", "triggers", "registered, but the hook " +
                     ("stayed silent on a known row" if probe is False else f"failed: {probe}"),
                     f"run it by hand: {trigger_command(events.get('PreToolUse'))}")
+
+
+def _check_usage(row, settings):
+    """The SessionEnd usage recorder: registered, its script present, and when it last wrote."""
     import time
     if hosts.claude().is_dir():
         try:

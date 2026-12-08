@@ -42,7 +42,7 @@ def _stores_under(d):
     return [hit] if hit else []
 
 
-def cmd_init(target, index=True, parent=None, name=None, ledgers=None, confirm=None):  # noqa: C901
+def cmd_init(target, index=True, parent=None, name=None, ledgers=None, confirm=None):
     """Make a directory a corpus every mode can find: write an empty manifest
     where none exists, register the path, build the index where an embedder
     answers, print the corpora line. Running it twice changes nothing. A
@@ -102,66 +102,7 @@ def cmd_init(target, index=True, parent=None, name=None, ledgers=None, confirm=N
     for f in manifest.validate_manifest(d):
         print(f"manifest: {f}", file=sys.stderr)
     if parent is not None:
-        if d in set(hosts.homes().values()):
-            print(f"{d} is a host store and cannot belong to another corpus", file=sys.stderr)
-            return 1
-        raw = corpora.raw_corpora()
-        target = raw.get(parent)
-        if target is None:
-            print(f"no corpus is named {parent!r}; `corpora` lists the names", file=sys.stderr)
-            return 1
-        if target == d:
-            print(f"{d} cannot belong to itself", file=sys.stderr)
-            return 1
-        if d in target.parents or corpora.walked_by(target, d):
-            print(f"{d} and {target} nest on disk inside {target.name}'s walk; a nested "
-                  f"directory there is a `members` entry, not a joined store", file=sys.stderr)
-            return 1
-        label = name or corpora.store_label(d)
-        if "/" in label or label in (".", ".."):
-            print(f"{label!r} cannot be a label: it is prefixed to paths", file=sys.stderr)
-            return 1
-        if label == corpora.store_label(target) or (target / label).is_dir():
-            print(f"{d}'s label {label!r} collides with a directory or the name of {target}; "
-                  f"label the joining store: locket init {d} --parent {parent} --name <label>",
-                  file=sys.stderr)
-            return 1
-        man = dict(manifest.manifest_data(d))
-        if name:
-            man["name"] = name
-        man["belongs_to"] = parent
-        trust.write_store_file(m, json.dumps(man, indent=2) + "\n")
-        corpora.clear_settings()
-        if not trust.grant_trust(d, confirm):
-            return 1
-        corpora.clear_settings()
-        if corpora.parent_of(d, corpora.raw_corpora()) != target:
-            print(f"{d} did not resolve to {target} after the write; check for a cycle "
-                  f"through {parent!r}", file=sys.stderr)
-            return 1
-        print(f"manifest: {m} (belongs_to {parent!r})")
-        if ledgers is not None and scaffold_ledgers(d, ledgers):
-            return 1
-        top = corpora.top_of(d)
-        stale = d / ".memfind"
-        if stale.is_dir():
-            print(f"index: {stale} is no longer read; delete it")
-        n, rows = len(corpus.md_files(top)), len(corpus.csv_rows(top))
-        print(f"corpus: {top}  {n} files" + (f" + {rows} csv rows" if rows else "")
-              + f"  [{len(corpora.roots_of(top)) - 1} joined]")
-        if not index:
-            return 0
-        try:
-            import memfind
-            memfind.build_index(top, quiet=True)
-            print(f"index: built for {top}")
-        except ImportError as e:              # memfind.py absent, or numpy, which it needs
-            print(f"index: not built ({e}); run  locket index {top}")
-        except RuntimeError as e:
-            print(f"index: not built ({e}); run  locket index {top}  once an embedder answers")
-        except OSError as e:
-            print(f"index: not built, the cache could not be written ({e})")
-        return 0
+        return _init_joined(d, m, parent, name, ledgers, index, confirm)
     # A host store or a project memory is listed on sight and takes no registry
     # row; a manifest there is optional config (sources, exclusions), kept if
     # present and never written for it.
@@ -170,35 +111,9 @@ def cmd_init(target, index=True, parent=None, name=None, ledgers=None, confirm=N
     # file that owns it. Only the name: a default written into a manifest
     # replaces the built-in and freezes it there, so a store would stop
     # receiving a changed default without anyone having chosen that.
-    if name is None and not (m.is_file() or inside == d):
-        other = corpora.raw_corpora().get(d.name)
-        if other is not None and other != d:
-            print(f"the name {d.name!r} is taken by {other}; name this store:  "
-                  f"locket init {d} --name <label>", file=sys.stderr)
-            return 1
-    if name is not None:
-        if "/" in name or name in (".", "..") or not name.strip():
-            print(f"{name!r} cannot be a name: it is prefixed to paths", file=sys.stderr)
-            return 1
-        other = corpora.raw_corpora().get(name)
-        if other is not None and other != d:
-            print(f"the name {name!r} is taken by {other}; `corpora` lists the names", file=sys.stderr)
-            return 1
-    by_convention = inside == d and not m.is_file()
-    if m.is_file():
-        by_convention = d in set(hosts.homes().values()) or (
-            d.name == "memory" and d.parent.parent == hosts.claude() / "projects")
-        man = manifest.manifest_data(d)
-        if name is not None and man.get("name") != name:
-            trust.write_store_file(m, json.dumps({**man, "name": name}, indent=2) + "\n")
-            print(f"manifest: {m} (kept, name {name!r})")
-        else:
-            print(f"manifest: {m} (kept)")
-    elif by_convention and name is None:
-        print(f"manifest: none needed; {d} is a corpus by convention on this host")
-    else:
-        trust.write_store_file(m, json.dumps({"name": name or d.name}, indent=2) + "\n")
-        print(f"manifest: {m} (written, name {name or d.name!r})")
+    if _refuse_name(d, m, name, inside):
+        return 1
+    by_convention = _init_manifest(d, m, name, inside)
     corpora.clear_settings()
     if by_convention:
         print("registry: not needed; listed by convention")
@@ -215,17 +130,126 @@ def cmd_init(target, index=True, parent=None, name=None, ledgers=None, confirm=N
     if n == 0 and rows == 0:
         print("index: nothing to index yet; the store is registered and is read once it has markdown")
         return 0
+    _build_index(d)
+    return 0
+
+
+def _init_joined(d, m, parent, name, ledgers, index, confirm):
+    """`init --parent`: write `belongs_to` into `d`'s manifest, trust it, and build the
+    index at the parent's top. Returns the exit code."""
+    target = _join_target(d, parent, name)
+    if target is None:
+        return 1
+    man = dict(manifest.manifest_data(d))
+    if name:
+        man["name"] = name
+    man["belongs_to"] = parent
+    trust.write_store_file(m, json.dumps(man, indent=2) + "\n")
+    corpora.clear_settings()
+    if not trust.grant_trust(d, confirm):
+        return 1
+    corpora.clear_settings()
+    if corpora.parent_of(d, corpora.raw_corpora()) != target:
+        print(f"{d} did not resolve to {target} after the write; check for a cycle "
+              f"through {parent!r}", file=sys.stderr)
+        return 1
+    print(f"manifest: {m} (belongs_to {parent!r})")
+    if ledgers is not None and scaffold_ledgers(d, ledgers):
+        return 1
+    top = corpora.top_of(d)
+    stale = d / ".memfind"
+    if stale.is_dir():
+        print(f"index: {stale} is no longer read; delete it")
+    n, rows = len(corpus.md_files(top)), len(corpus.csv_rows(top))
+    print(f"corpus: {top}  {n} files" + (f" + {rows} csv rows" if rows else "")
+          + f"  [{len(corpora.roots_of(top)) - 1} joined]")
+    if not index:
+        return 0
+    _build_index(top)
+    return 0
+
+
+def _join_target(d, parent, name):
+    """The corpus `d` would join as `parent`, or None after saying why it cannot."""
+    if d in set(hosts.homes().values()):
+        print(f"{d} is a host store and cannot belong to another corpus", file=sys.stderr)
+        return None
+    raw = corpora.raw_corpora()
+    target = raw.get(parent)
+    if target is None:
+        print(f"no corpus is named {parent!r}; `corpora` lists the names", file=sys.stderr)
+        return None
+    if target == d:
+        print(f"{d} cannot belong to itself", file=sys.stderr)
+        return None
+    if d in target.parents or corpora.walked_by(target, d):
+        print(f"{d} and {target} nest on disk inside {target.name}'s walk; a nested "
+              f"directory there is a `members` entry, not a joined store", file=sys.stderr)
+        return None
+    label = name or corpora.store_label(d)
+    if "/" in label or label in (".", ".."):
+        print(f"{label!r} cannot be a label: it is prefixed to paths", file=sys.stderr)
+        return None
+    if label == corpora.store_label(target) or (target / label).is_dir():
+        print(f"{d}'s label {label!r} collides with a directory or the name of {target}; "
+              f"label the joining store: locket init {d} --parent {parent} --name <label>",
+              file=sys.stderr)
+        return None
+    return target
+
+
+def _refuse_name(d, m, name, inside):
+    """Whether the store's name is taken or cannot be one, having said so."""
+    if name is None and not (m.is_file() or inside == d):
+        other = corpora.raw_corpora().get(d.name)
+        if other is not None and other != d:
+            print(f"the name {d.name!r} is taken by {other}; name this store:  "
+                  f"locket init {d} --name <label>", file=sys.stderr)
+            return True
+    if name is not None:
+        if "/" in name or name in (".", "..") or not name.strip():
+            print(f"{name!r} cannot be a name: it is prefixed to paths", file=sys.stderr)
+            return True
+        other = corpora.raw_corpora().get(name)
+        if other is not None and other != d:
+            print(f"the name {name!r} is taken by {other}; `corpora` lists the names", file=sys.stderr)
+            return True
+    return False
+
+
+def _init_manifest(d, m, name, inside):
+    """Keep, rename or write `d`'s manifest; returns whether the store is a corpus by
+    convention, which takes no registry row."""
+    by_convention = inside == d and not m.is_file()
+    if m.is_file():
+        by_convention = d in set(hosts.homes().values()) or (
+            d.name == "memory" and d.parent.parent == hosts.claude() / "projects")
+        man = manifest.manifest_data(d)
+        if name is not None and man.get("name") != name:
+            trust.write_store_file(m, json.dumps({**man, "name": name}, indent=2) + "\n")
+            print(f"manifest: {m} (kept, name {name!r})")
+        else:
+            print(f"manifest: {m} (kept)")
+    elif by_convention and name is None:
+        print(f"manifest: none needed; {d} is a corpus by convention on this host")
+    else:
+        trust.write_store_file(m, json.dumps({"name": name or d.name}, indent=2) + "\n")
+        print(f"manifest: {m} (written, name {name or d.name!r})")
+    return by_convention
+
+
+def _build_index(root):
+    """Build the meaning index for `root`, saying what to run when it cannot be built."""
     try:                                    # memfind.py sits beside this file
         import memfind
-        memfind.build_index(d, quiet=True)
-        print(f"index: built for {d}")
+        memfind.build_index(root, quiet=True)
+        print(f"index: built for {root}")
     except ImportError as e:              # memfind.py absent, or numpy, which it needs
-        print(f"index: not built ({e}); run  locket index {d}")
+        print(f"index: not built ({e}); run  locket index {root}")
     except RuntimeError as e:
-        print(f"index: not built ({e}); run  locket index {d}  once an embedder answers")
+        print(f"index: not built ({e}); run  locket index {root}  once an embedder answers")
     except OSError as e:
         print(f"index: not built, the cache could not be written ({e})")
-    return 0
 
 
 LEDGER_NAME = re.compile(r"\w[\w.-]*")
