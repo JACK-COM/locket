@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/web.py (87217a9) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/web.py (9ceb036+uncommitted) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """web: the one HTTP client the Panoply's pieces use, bounded so a hostile or slow server
 cannot hold a piece, redirect it somewhere it was not sent, or walk it into this machine's
 own network.
@@ -17,10 +17,11 @@ own network.
 - One `Deadline` spans connect, every read and every hop; `read` stops at a byte cap. A
   socket timeout alone counts per operation, which a server dripping a byte at a time holds
   open for as long as it likes. PANOPLY_DEADLINE (epoch seconds) passes one budget from a
-  caller to the child processes it starts.
+  caller to the child processes it starts; a child started after it has passed stops at once.
 """
 import heapq
 import http.client
+import math
 import os
 import socket
 import threading
@@ -59,7 +60,9 @@ class Inward(urllib.error.URLError):
 
 class Deadline:
     """A wall-clock budget, monotonic. `seconds` None means only PANOPLY_DEADLINE, if set,
-    bounds it; both set, the sooner wins."""
+    bounds it; both set, the sooner wins. A PANOPLY_DEADLINE already past has expired, so
+    a child started after its caller's budget ran out stops at once rather than running
+    unbounded; one malformed, not finite or further ahead than MAX_AHEAD is ignored."""
 
     def __init__(self, seconds: Optional[float] = None):
         now = time.monotonic()
@@ -67,11 +70,11 @@ class Deadline:
         raw = os.environ.get("PANOPLY_DEADLINE")
         if raw:
             try:
-                ahead = float(raw) - time.time()
+                ahead: Optional[float] = float(raw) - time.time()
             except ValueError:
-                ahead = -1
-            if 0 < ahead <= MAX_AHEAD:
-                ends.append(now + ahead)
+                ahead = None
+            if ahead is not None and math.isfinite(ahead) and ahead <= MAX_AHEAD:
+                ends.append(now + max(0.0, ahead))
         self.end = min(ends) if ends else None
 
     def left(self) -> Optional[float]:
@@ -437,7 +440,9 @@ def _selftest() -> None:
         assert host_port(url) == want, (url, host_port(url))
     with mock.patch.dict(os.environ, {"PANOPLY_DEADLINE": str(time.time() + 5)}):
         assert 4 < (Deadline(60).left() or 0) <= 5 and 4 < (Deadline().left() or 0) <= 5
-    for raw in (str(time.time() - 5), str(time.time() + 5000), "soon"):
+    with mock.patch.dict(os.environ, {"PANOPLY_DEADLINE": str(time.time() - 5)}):
+        assert Deadline().left() == 0, "a spent budget read as none"
+    for raw in (str(time.time() + 5000), "soon", "nan"):
         with mock.patch.dict(os.environ, {"PANOPLY_DEADLINE": raw}):
             assert Deadline().left() is None, raw
     srv.shutdown()
