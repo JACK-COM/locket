@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/web.py (1ca1e7f) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/web.py (87217a9) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """web: the one HTTP client the Panoply's pieces use, bounded so a hostile or slow server
 cannot hold a piece, redirect it somewhere it was not sent, or walk it into this machine's
 own network.
@@ -19,6 +19,7 @@ own network.
   open for as long as it likes. PANOPLY_DEADLINE (epoch seconds) passes one budget from a
   caller to the child processes it starts.
 """
+import heapq
 import http.client
 import os
 import socket
@@ -26,7 +27,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Optional, Tuple
+import weakref
+from typing import Any, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import importlib
@@ -146,25 +148,70 @@ def _pinned(host: str):  # type: ignore[no-untyped-def]
     return connect
 
 
+# One watcher thread per process cuts every armed socket at its deadline. A Timer per
+# socket cost two sleeping threads per HTTPS connection, each holding its socket alive for
+# up to the whole deadline, and failed the request once the process ran out of threads.
+# An entry stays until its due time whether or not its socket closed, so memory grows with
+# connections per deadline: a long deadline on a high-rate caller holds many dead entries.
+_watch_lock = threading.Condition()
+_watch_due: List[Tuple[float, int, "weakref.ref[socket.socket]"]] = []    # a heap
+_watch_seq = 0
+_watch_started = False
+
+
+def _watch_reset() -> None:
+    """A forked child has no watcher thread, and may hold the lock its parent's watcher held.
+    The parent's entries are dropped on purpose: a child shares those sockets' connections,
+    so cutting one there would shut down the parent's."""
+    global _watch_lock, _watch_due, _watch_seq, _watch_started
+    _watch_lock, _watch_due, _watch_seq, _watch_started = threading.Condition(), [], 0, False
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_watch_reset)
+
+
+def _cut(sock: Optional[socket.socket]) -> None:
+    """Shut `sock` down under any read blocked in it. socket.socket's own shutdown, because
+    SSLSocket's drops its TLS state under a read another thread is blocked in."""
+    if sock is None or sock.fileno() == -1:      # collected, closed, or detached by a TLS wrap
+        return
+    try:
+        socket.socket.shutdown(sock, socket.SHUT_RDWR)
+    # the watcher serves every later deadline, so one bad cut must not end it
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _watch() -> None:
+    """Cut each socket as its entry falls due. Reads the module's `_watch_lock` and
+    `_watch_due` afresh on every pass, never through a local or a default argument, because
+    `_watch_reset` rebinds them in a forked child."""
+    while True:
+        with _watch_lock:
+            while not _watch_due or _watch_due[0][0] > time.monotonic():
+                _watch_lock.wait(_watch_due[0][0] - time.monotonic() if _watch_due else None)
+            ref = heapq.heappop(_watch_due)[2]
+        _cut(ref())
+
+
 def _arm(sock: socket.socket, deadline: Optional[Deadline]) -> None:
     """Shut `sock` down when `deadline` passes: a server dripping its headers or body a
     byte at a time defeats every per-read timeout, and only shutting the socket under the
-    blocked read ends it. socket.socket's own shutdown, because SSLSocket's drops its TLS
-    state under a read another thread is blocked in. A closed socket's fd is -1, so a cut
-    after close raises EBADF here. The timer is never cancelled: it sleeps out the deadline
-    holding the socket object, two per HTTPS connection."""
+    blocked read ends it. The watcher holds a weak reference to the socket object, never
+    its fd number: a closed socket's fd reads -1 and is skipped, where a stored number,
+    reused by the next socket opened, would cut a stranger."""
+    global _watch_seq, _watch_started
     left = deadline.left() if deadline else None
     if left is None:
         return
-
-    def cut() -> None:
-        try:
-            socket.socket.shutdown(sock, socket.SHUT_RDWR)
-        except OSError:
-            pass
-    t = threading.Timer(left, cut)
-    t.daemon = True
-    t.start()
+    with _watch_lock:
+        _watch_seq += 1
+        heapq.heappush(_watch_due, (time.monotonic() + left, _watch_seq, weakref.ref(sock)))
+        if not _watch_started:
+            threading.Thread(target=_watch, name="web-deadline", daemon=True).start()
+            _watch_started = True
+        _watch_lock.notify()
 
 
 def _watched(make, deadline: Optional[Deadline]):  # type: ignore[no-untyped-def]
@@ -187,7 +234,7 @@ def _connection(base: Any, pin: bool, deadline: Optional[Deadline]) -> Any:
             def connect(self) -> None:
                 """HTTPSConnection.connect (unchanged from 3.11 to 3.15), arming the TLS socket
                 before its handshake: wrap_socket detaches the plain socket, whose fd becomes
-                -1, so its timer, which covered the TCP connect and a proxy's CONNECT, cuts
+                -1, so its entry, which covered the TCP connect and a proxy's CONNECT, cuts
                 nothing from here on."""
                 http.client.HTTPConnection.connect(self)
                 host = self._tunnel_host or self.host

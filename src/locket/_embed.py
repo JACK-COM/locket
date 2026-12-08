@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/embed.py (a8da2da) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/embed.py (195b322) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """embed: the embedder ladder the Panoply's pieces share.
 
 Ranks text by meaning on whatever this machine can serve, in order: ollama as it
@@ -393,6 +393,22 @@ def _stream(r, f, h, rel, limit, deadline=None, clock=time.monotonic):
         raise RuntimeError(f"{rel} ended at {got} of {declared} bytes; the next use fetches it again")
 
 
+def _sweep_parts(d):
+    """Remove the part files under `d` whose writer has exited: a fetch killed by SIGKILL
+    never reaches its own unlink. A part whose process is alive may be a parallel first use
+    still writing, so it stays; a pid since reused by another process only delays its sweep."""
+    for part in d.rglob("*.part.*"):
+        pid = part.name.rpartition(".part.")[2]
+        if not (pid.isascii() and pid.isdigit() and 0 < int(pid) < 1 << 31) or int(pid) == os.getpid():
+            continue
+        try:
+            os.kill(int(pid), 0)
+        except ProcessLookupError:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass                                # alive under another user, or unreadable: leave it
+
+
 def _fetch_model(quiet):
     """Download the pinned model once, keeping each file only when its sha256 matches,
     so a download cut short is fetched again rather than read as weights. Each file stops
@@ -404,6 +420,11 @@ def _fetch_model(quiet):
     refuses external weights that resolve outside the model file's own directory."""
     import hashlib
     d = model_dir()
+    if d.is_dir():
+        try:
+            _sweep_parts(d)
+        except OSError:
+            pass                                # a sweep that fails costs disk, never the fetch
     budget = web.Deadline()                     # PANOPLY_DEADLINE only, one for every file
     deadline = budget if budget.end is not None else None
     for rel in MODEL_FILES:
