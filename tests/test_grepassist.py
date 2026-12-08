@@ -36,15 +36,12 @@ class GrepAssist(StoreCase):
         # --- grepassist's decision log: never raises, trims atomically, records every branch
         real_paths, logdir = paths.PATHS, Path(tempfile.mkdtemp(dir=self.tmp))
         try:
-            paths.PATHS = real_paths.replace(grepassist_log=logdir / "ro" / "ga.csv", health_dir=logdir / "health")
-            (logdir / "ro").mkdir(); (logdir / "ro").chmod(0o500)
-            ro = logdir / "ro"                  # writable again, or the cleanup cannot remove it
-            self.addCleanup(lambda: ro.exists() and ro.chmod(0o700))
+            (logdir / "ro").write_text("")         # a file as the log's parent: unwritable for every uid, root too
+            paths.PATHS = real_paths.replace(grepassist_log=logdir / "ro" / "ga.csv")
             assert grepassist.log("Bash", "declined", "x", "p") == 0, "an unwritable log must not raise"
             rec, problems = health.health_report()
             assert rec and rec["verbs"]["grepassist"]["errors"] == 1 and any(" in log" in p for p in problems), \
                 "a failed log write went unrecorded"
-            (logdir / "ro").chmod(0o700)
             paths.PATHS = real_paths.replace(grepassist_log=logdir / "ga.csv")
             paths.PATHS.grepassist_log.write_text("".join(f"2026-01-01T00:00:00Z,Bash,declined,x,row {i}\n" for i in range(4000)))
             grepassist.trim_log(paths.PATHS.grepassist_log, 1000)
