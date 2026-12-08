@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/embed.py (912d127) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/embed.py (a8da2da) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """embed: the embedder ladder the Panoply's pieces share.
 
 Ranks text by meaning on whatever this machine can serve, in order: ollama as it
@@ -21,6 +21,7 @@ scored lower, so text goes in bare at full width. Do not rebuild that comparison
 without register-matched negatives; easy ones measure topic.
 """
 import contextlib
+import http.client
 import json
 import os
 import re
@@ -66,6 +67,24 @@ ONNX_SHA256 = {
     "onnx/model_quantized.onnx": "d06edd601f851c633a2519304cbeb8dc6170d7ceb61b436625c17fb9b6e74953",
     "onnx/model_quantized.onnx_data": "278a7ff1248c3618e4bd11a607fc54f7bdc7778854230f3956d3f86bd9db4f3b",
 }
+# Bytes of each file at ONNX_PIN, from the same API (`?blobs=true`, `size`). A download stops the moment it
+# passes its file's size, so a hostile or runaway body cannot fill the disk before the digest
+# refuses it; an unpinned file stops at MODEL_FILE_CAP instead.
+ONNX_BYTES = {
+    "tokenizer.json": 32_170_510,
+    "onnx/model_quantized.onnx": 495_165,
+    "onnx/model_quantized.onnx_data": 313_724_928,
+}
+MODEL_FILE_CAP = 4 << 30
+# A model download that averages under SPEED_FLOOR bytes per SPEED_WINDOW seconds stops: the
+# socket timeout counts per read, so a server dripping a byte at a time would otherwise hold
+# a hook for as long as it likes. Any working link clears it; a slower one places the files
+# by hand (manual_fetch_help). A caller on a clock also passes PANOPLY_DEADLINE (see web).
+# Without one, a server holding exactly the floor keeps a pinned file coming for about three
+# days: accepted, since it takes a compromised host or broken TLS, and any fixed wall cap
+# long enough for a slow honest link bounds little.
+SPEED_FLOOR = 64 << 10
+SPEED_WINDOW = 60
 EMBED_CHARS = 2000      # a text is cut here before embedding, on either backend
 ONNX_BATCH = 32         # a batch pads to its longest member
 # Start `ollama serve` ourselves when the binary is present and the port is closed:
@@ -209,10 +228,10 @@ def reset():
     _ACTIVE = None
 
 
-def _open(req, timeout, follow=None):
-    """web's client: environment proxies only (see web), and no redirect followed except
-    on a download whose files are checked by digest."""
-    return web.open_url(req, timeout, follow=follow)
+def _open(req, timeout, follow=None, deadline=None):
+    """web's client: environment proxies only (see web), no redirect followed except on a
+    download whose files are checked by digest, and the socket cut when `deadline` passes."""
+    return web.open_url(req, timeout, deadline=deadline, follow=follow)
 
 
 def _ollama_up(timeout=1.5):
@@ -334,15 +353,59 @@ def manual_fetch_help():
             f"  or use ollama instead, which pulls from its own registry:  ollama pull {MODEL}")
 
 
+def _stream(r, f, h, rel, limit, deadline=None, clock=time.monotonic):
+    """Copy the body `r` into the file `f` and the hash `h`. Raises RuntimeError when it
+    declares or passes `limit` bytes, ends short of what it declared, or averages under
+    SPEED_FLOOR per SPEED_WINDOW, and TimeoutError when `deadline` passes. read1 returns
+    what has arrived rather than waiting for a full block, so a drip reaches every check."""
+    declared = (getattr(r, "headers", None) or {}).get("Content-Length")
+    declared = int(declared) if declared and declared.isascii() and declared.isdigit() and len(declared) < 20 else None
+    if declared is not None and declared > limit:
+        raise RuntimeError(f"{rel} declares {declared} bytes, past its {limit}; it was not fetched")
+    read = r.read1 if hasattr(r, "read1") else r.read     # urllib's responses have read1; read is for fakes
+    got, since, start = 0, 0, clock()
+    while True:
+        if deadline:
+            deadline.check(f"fetching {rel}")
+        try:
+            block = read(1 << 20)
+        except (OSError, http.client.HTTPException):
+            if deadline:
+                deadline.check(f"fetching {rel}")   # a socket cut at the deadline fails as a broken pipe
+            raise
+        if not block:
+            break
+        got += len(block)
+        if got > limit:
+            raise RuntimeError(f"{rel} ran past {limit} bytes and was dropped; the next use fetches it again")
+        h.update(block)
+        f.write(block)
+        since += len(block)
+        elapsed = clock() - start
+        if elapsed >= SPEED_WINDOW:
+            if since < SPEED_FLOOR * elapsed / SPEED_WINDOW:
+                raise RuntimeError(f"{rel} arrived at under {SPEED_FLOOR >> 10} KiB a minute, so the "
+                                   "download stopped; the next use tries again\n" + manual_fetch_help())
+            since, start = 0, clock()
+    if deadline:
+        deadline.check(f"fetching {rel}")       # a socket cut at the deadline reads as the end
+    if declared is not None and got != declared:
+        raise RuntimeError(f"{rel} ended at {got} of {declared} bytes; the next use fetches it again")
+
+
 def _fetch_model(quiet):
     """Download the pinned model once, keeping each file only when its sha256 matches,
-    so a download cut short is fetched again rather than read as weights. Each process
-    writes its own part file and `os.replace` lands it, so two first uses at once (hooks
-    fire in parallel) neither truncate each other nor fail on a vanished name. Files go
-    to a plain directory, never Hugging Face's symlinked cache, because onnxruntime
+    so a download cut short is fetched again rather than read as weights. Each file stops
+    past its size (MODEL_FILE_CAP for an unpinned model, whose files go unverified), below
+    the speed floor, or at the caller's PANOPLY_DEADLINE; `_stream` holds those checks.
+    Each process writes its own part file and `os.replace` lands it, so two first uses at
+    once (hooks fire in parallel) neither truncate each other nor fail on a vanished name.
+    Files go to a plain directory, never Hugging Face's symlinked cache, because onnxruntime
     refuses external weights that resolve outside the model file's own directory."""
     import hashlib
     d = model_dir()
+    budget = web.Deadline()                     # PANOPLY_DEADLINE only, one for every file
+    deadline = budget if budget.end is not None else None
     for rel in MODEL_FILES:
         dst = d / rel
         if dst.exists():
@@ -353,12 +416,12 @@ def _fetch_model(quiet):
             print(f"  fetching {rel} from {ONNX_MODEL} (once)", file=sys.stderr)
         try:
             dst.parent.mkdir(parents=True, exist_ok=True)
+            pinned = (ONNX_MODEL, ONNX_REVISION) == ONNX_PIN
+            want = ONNX_SHA256.get(rel) if pinned else None
+            limit = ONNX_BYTES.get(rel, MODEL_FILE_CAP) if pinned else MODEL_FILE_CAP
             h = hashlib.sha256()
-            with _open(url, TIMEOUT, follow="any") as r, open(part, "wb") as f:
-                for block in iter(lambda: r.read(1 << 20), b""):
-                    h.update(block)
-                    f.write(block)
-            want = ONNX_SHA256.get(rel) if (ONNX_MODEL, ONNX_REVISION) == ONNX_PIN else None
+            with _open(url, TIMEOUT, follow="any", deadline=deadline) as r, open(part, "wb") as f:
+                _stream(r, f, h, rel, limit, deadline)
             if want and h.hexdigest() != want:
                 raise RuntimeError(f"{rel} arrived incomplete or altered (sha256 {h.hexdigest()[:12]}, "
                                    f"expected {want[:12]}); the next use fetches it again")
@@ -366,9 +429,13 @@ def _fetch_model(quiet):
         except RuntimeError:
             part.unlink(missing_ok=True)
             raise
-        except Exception as e:              # URLError, OSError, http.client's IncompleteRead
+        # OSError covers URLError, web's Redirected and Inward, and timeouts; HTTPException a
+        # connection dropped mid-body (IncompleteRead); ValueError a malformed URL.
+        except (OSError, http.client.HTTPException, ValueError) as e:
             part.unlink(missing_ok=True)
-            raise RuntimeError(f"cannot fetch {url} ({getattr(e, 'reason', e)})\n"
+            late = ("the command that asked runs on a deadline (PANOPLY_DEADLINE); run it again "
+                    "from a terminal to fetch the model once\n") if deadline and not deadline.left() else ""
+            raise RuntimeError(f"cannot fetch {url} ({getattr(e, 'reason', e)})\n" + late
                                + manual_fetch_help()) from None
     return d
 
@@ -386,7 +453,7 @@ def _load_onnx(quiet):
             tok = tokenizers.Tokenizer.from_file(str(d / "tokenizer.json"))
             tok.enable_padding(pad_id=tok.token_to_id("<pad>"), pad_token="<pad>")
             sess = ort.InferenceSession(str(d / ONNX_FILE), providers=["CPUExecutionProvider"])
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001  tokenizers raises bare Exception, onnxruntime its direct subclasses
             # A file that verified can still be refused (a runtime too old for the graph);
             # every failure leaves this rung as RuntimeError, so a caller falls back.
             raise RuntimeError(f"cannot load the in-process model from {d} ({e})") from None

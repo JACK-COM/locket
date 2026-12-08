@@ -54,7 +54,7 @@ def untrusted_manifests():
     try:
         import adapters
         loose = trust.untrusted_stores(adapters.session_cwds())
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001  a failed scan is printed, never read as none found
         loose = []
         print(f"trust: the scan for untrusted stores failed ({type(e).__name__}: {e}); run  locket doctor")
     for d in loose:

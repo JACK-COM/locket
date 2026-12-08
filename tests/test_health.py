@@ -111,6 +111,11 @@ def _hook_health_body(d):
     # A record that cannot be read is a problem, never a clean reading.
     (d / "health.json").write_text("[]")
     assert any("cannot be read" in p for p in health.health_report()[1])
+    # Nesting too deep to parse raises RecursionError, not ValueError: still set aside.
+    (d / "health.json.corrupt").unlink()
+    (d / "health.json").write_text("[" * 10 ** 6 + "]" * 10 ** 6)   # 10**5 parses on 3.15
+    health.health_error("hook", "2e", OSError())
+    assert (d / "health.json.corrupt").exists(), "a too-deep record was never set aside"
     health.health_ack()
     # Under contention nothing is dropped: an error waits as a marker and is counted at the
     # next fold, and a dead marker the fold could not count is reported as pending.

@@ -167,7 +167,7 @@ def refuse_once(payload, msg, source, db=None):
             return None
         record.write_text(str(count + 1))
         return note
-    except Exception:                        # a guardrail never breaks the call it watched
+    except Exception:  # noqa: BLE001  a guardrail never breaks the call it watched
         return None
 
 
@@ -292,7 +292,7 @@ def trigger_reply(payload, message, block, home):
     try:
         import adapters
         return adapters.emit(payload, message, block, "trigger", Path(home or hosts.home(ROW.name)) / "state.db")
-    except Exception:
+    except Exception:  # noqa: BLE001  a nudge never fails the Hermes call it rides
         return 0
 
 

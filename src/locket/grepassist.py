@@ -152,7 +152,7 @@ def log(tool, decision, reason, pattern):
             fd = os.open(str(paths.PATHS.grepassist_log), flags, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as fh:
             fh.write(row)                   # one short write: atomic under O_APPEND
-    except Exception:
+    except Exception:  # noqa: BLE001  a log row is never worth a failed search
         pass
     return 0
 
@@ -216,7 +216,7 @@ def advise(payload):
             log(tool, "declined", "not-a-question", pattern)
             return None
         out = grep_assist(pattern, root)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001  a guardrail must never break a search; recorded
         health.health_error("grepassist", "rank", e)
         log(tool, "declined", f"error:{type(e).__name__}", pattern)
         return None

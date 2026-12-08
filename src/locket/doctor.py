@@ -128,7 +128,7 @@ def check_trust(m, row):
             "replace a link or hard link with the file itself; a markdown file past the cap is not read")
     try:
         loose = trust.untrusted_stores(adapters.session_cwds())
-    except Exception as e:                  # a failed scan is reported, never read as "none found"
+    except Exception as e:  # noqa: BLE001  a failed scan is reported, never read as "none found"
         loose = None
         row("warn", "trust", f"the scan for untrusted stores failed ({type(e).__name__}: {e})")
     for d in loose or []:

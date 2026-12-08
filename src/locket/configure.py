@@ -53,7 +53,7 @@ def apply():
     that ranks calls this once at import; it is cheap and changes nothing without a file."""
     try:
         return _embed.apply_config(layers(_settings.load(check=False)[0]))
-    except Exception:                       # nothing in a settings file may stop a hook
+    except Exception:  # noqa: BLE001  nothing in a settings file may stop a hook
         return _embed.apply_config(None)
 
 

@@ -85,7 +85,7 @@ def handle(msg):
             text = fsio.safe(TOOLS[name].call(args, SESSION))   # every tool's reply, store text in it
             return {"jsonrpc": "2.0", "id": mid,
                     "result": {"content": [{"type": "text", "text": text}], "isError": False}}
-        except Exception as e:                      # a tool error is a result, not a crash
+        except Exception as e:  # noqa: BLE001  a tool error is a result, not a crash
             return {"jsonrpc": "2.0", "id": mid,
                     "result": {"content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}],
                                "isError": True}}

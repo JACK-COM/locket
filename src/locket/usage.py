@@ -426,7 +426,7 @@ def hook():
     try:
         sys.stdin.read()
         record(quiet=True)
-    except (Exception, SystemExit):   # load() exits on a foreign ledger; neither may reach the host's shutdown
+    except (Exception, SystemExit):  # noqa: BLE001  load() exits on a foreign ledger; neither may reach the host's shutdown
         pass
     return 0
 

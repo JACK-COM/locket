@@ -105,6 +105,10 @@ class _HealthLock:
         return False
 
 
+# What reading and parsing a JSON file can raise: RecursionError for deep nesting, MemoryError for a huge one.
+_UNREADABLE = (OSError, ValueError, RecursionError, MemoryError)
+
+
 def _valid_record(rec):
     return (isinstance(rec, dict) and isinstance(rec.get("verbs"), dict)
             and all(isinstance(v, dict) for v in rec["verbs"].values()))
@@ -128,7 +132,7 @@ def _health_update(change, d=None):
                     raise ValueError("not a health record")
             except FileNotFoundError:
                 rec = {"since": utc(), "verbs": {}}
-            except Exception:
+            except _UNREADABLE:
                 try:
                     os.replace(f, d / "health.json.corrupt")
                     note = f"an unreadable record was set aside as health.json.corrupt at {utc()}"
@@ -138,7 +142,7 @@ def _health_update(change, d=None):
             change(rec)
             fsio.replace_atomic(f, json.dumps(rec, indent=1, sort_keys=True), ".health-")
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001  telemetry must not break the hook it watches
         return False
 
 
@@ -166,7 +170,7 @@ def health_error(verb, where, exc):
         marks.mkdir(mode=0o700, parents=True, exist_ok=True)
         (marks / _marker_name(f"{verb}!error", 0, time.time_ns())).write_text(
             json.dumps({"where": str(where)[:40], "what": what}))
-    except Exception:
+    except Exception:  # noqa: BLE001  telemetry must not break the hook it watches
         pass
 
 
@@ -231,7 +235,7 @@ def _fold_dead_markers(d=None, now=None):  # noqa: C901
         try:
             detail = json.loads(c.read_text())
             detail = detail if isinstance(detail, dict) else {}
-        except Exception:
+        except _UNREADABLE:
             detail = {}
         claimed.append((c, n, verb, age, detail))
     if claimed:
@@ -286,7 +290,7 @@ class HookRun:
             m.write_text(json.dumps({"cwd": cwd}))
             self.marker = m
             _fold_dead_markers(d)
-        except Exception:
+        except Exception:  # noqa: BLE001  telemetry must not break the hook it watches
             pass
         return self
 
@@ -317,7 +321,7 @@ def health_report(d=None, fold=True, kinds=("killed", "errors")):
             raise ValueError("not a health record")
     except FileNotFoundError:
         return None, out
-    except Exception:
+    except _UNREADABLE:
         return None, out + [f"the hook-health record {f} cannot be read; the next write sets it aside"]
     for verb, v in sorted(rec["verbs"].items()):
         if "killed" in kinds and v.get("killed"):

@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/web.py (912d127) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/web.py (1ca1e7f) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """web: the one HTTP client the Panoply's pieces use, bounded so a hostile or slow server
 cannot hold a piece, redirect it somewhere it was not sent, or walk it into this machine's
 own network.
@@ -146,22 +146,32 @@ def _pinned(host: str):  # type: ignore[no-untyped-def]
     return connect
 
 
+def _arm(sock: socket.socket, deadline: Optional[Deadline]) -> None:
+    """Shut `sock` down when `deadline` passes: a server dripping its headers or body a
+    byte at a time defeats every per-read timeout, and only shutting the socket under the
+    blocked read ends it. socket.socket's own shutdown, because SSLSocket's drops its TLS
+    state under a read another thread is blocked in. A closed socket's fd is -1, so a cut
+    after close raises EBADF here. The timer is never cancelled: it sleeps out the deadline
+    holding the socket object, two per HTTPS connection."""
+    left = deadline.left() if deadline else None
+    if left is None:
+        return
+
+    def cut() -> None:
+        try:
+            socket.socket.shutdown(sock, socket.SHUT_RDWR)
+        except OSError:
+            pass
+    t = threading.Timer(left, cut)
+    t.daemon = True
+    t.start()
+
+
 def _watched(make, deadline: Optional[Deadline]):  # type: ignore[no-untyped-def]
-    """`make` (a create_connection), with the socket shut down when `deadline` passes: a
-    server dripping its headers or an error body a byte at a time defeats every per-read
-    timeout, and only closing the socket under the blocked read ends it."""
+    """`make` (a create_connection), its socket armed against `deadline` (see _arm)."""
     def connect(address, timeout=None, source_address=None):  # type: ignore[no-untyped-def]
         sock = make(address, timeout, source_address)
-        left = deadline.left() if deadline else None
-        if left is not None:
-            def cut() -> None:
-                try:
-                    sock.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
-            t = threading.Timer(left, cut)
-            t.daemon = True
-            t.start()
+        _arm(sock, deadline)
         return sock
     return connect
 
@@ -172,6 +182,20 @@ def _connection(base: Any, pin: bool, deadline: Optional[Deadline]) -> Any:
             super().__init__(*a, **k)
             # pinned: the one public address the host resolved to (TLS still verifies the name)
             self._create_connection = _watched(_pinned(self.host) if pin else socket.create_connection, deadline)
+
+        if issubclass(base, http.client.HTTPSConnection):
+            def connect(self) -> None:
+                """HTTPSConnection.connect (unchanged from 3.11 to 3.15), arming the TLS socket
+                before its handshake: wrap_socket detaches the plain socket, whose fd becomes
+                -1, so its timer, which covered the TCP connect and a proxy's CONNECT, cuts
+                nothing from here on."""
+                http.client.HTTPConnection.connect(self)
+                host = self._tunnel_host or self.host
+                raw = self.sock  # type: ignore[has-type]  # the base is Any to mypy, so its attributes are untyped
+                tls = self._context.wrap_socket(raw, server_hostname=host, do_handshake_on_connect=False)
+                self.sock = tls
+                _arm(tls, deadline)
+                tls.do_handshake()
     return Conn
 
 
@@ -241,7 +265,12 @@ def open_url(req: Any, timeout: float, deadline: Optional[Deadline] = None, foll
     url = req.full_url if isinstance(req, urllib.request.Request) else str(req)
     # a loopback host is reached directly: a proxy the environment names would carry this
     # machine's own traffic, and any key on it, to another one
-    return opener(follow, guard_private, hops, direct=guard.is_loopback(url), deadline=deadline).open(req, timeout=t)
+    try:
+        return opener(follow, guard_private, hops, direct=guard.is_loopback(url), deadline=deadline).open(req, timeout=t)
+    except (OSError, http.client.HTTPException):
+        if deadline:
+            deadline.check("the request")       # a socket cut at the deadline fails as a broken pipe or EOF
+        raise
 
 
 def read(resp: Any, cap: int, deadline: Optional[Deadline] = None, chunk: int = 65536) -> bytes:

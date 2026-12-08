@@ -326,7 +326,7 @@ def hook(stdin=None, host=None):
                 return 0
             payload = _host_payload(payload)
             message, block = fire(payload, host)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001  a guardrail must never break the host's call; recorded
             health.health_error("trigger", "fire", e)
             return 0
         if not message:

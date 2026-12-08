@@ -168,5 +168,5 @@ def sqlite_rows(db: StrPath, sql: str, params: tuple = (), timeout: float = 1.0)
     try:
         with sqlite_ro(db, timeout) as con:
             return con.execute(sql, params).fetchall()
-    except Exception:
+    except Exception:  # noqa: BLE001  never raises, per the docstring: a raise in a hook lets a write through
         return None

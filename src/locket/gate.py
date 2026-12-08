@@ -442,7 +442,7 @@ def semantic_neighbours(root, text, top=3, timeout=4):
             items, flat, dim, stale = idx
             rows = memfind.rank(text[:2000], root, top=top, idx=(items, flat, dim), lexical=False)
             return rows, stale
-    except Exception:                       # ollama down, cache corrupt, anything
+    except Exception:  # noqa: BLE001  ollama down, cache corrupt, anything
         return None
 
 
@@ -596,7 +596,7 @@ def evaluate_write(path, tool_input, *, append=False, autonomous=False, payload=
     write through, recorded by `health_error`: a guardrail must never break a write."""
     try:
         return _evaluate(path, tool_input, append, autonomous, payload or {})
-    except Exception as e:                  # a stage without its own handler: a NUL in a path
+    except Exception as e:  # noqa: BLE001  a stage without its own handler: a NUL in a path
         health.health_error("hook", "gate", e)
         return Decision(None, False, "error")
 
@@ -610,7 +610,7 @@ def _csv_decision(path, ti, append):
             return Decision(msg, True, "ledger")
         msg = ledger.source_row_decision(path, ti, fsio.read_or_empty(path), append=append)[0]
         return Decision(msg, False, "ledger" if ledger.ledger_schema_for(path)[0] is not None else "csv")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001  a guardrail must never break a write; recorded
         health.health_error("hook", "ledger", e)
         return Decision(None, False, "error")
 
@@ -645,7 +645,7 @@ def _evaluate(path, tool_input, append, autonomous, payload):
         msg, blocking = hook_decision(name, ti, text, prior, lambda: corpus.claim_index(root),
                                       autonomous=autonomous, sets=corpora.settings(root), root=root,
                                       novel=novel, key=corpora.corpus_key(root, path))
-    except Exception as e:                  # a dangling symlink in the corpus raised here
+    except Exception as e:  # noqa: BLE001  a dangling symlink in the corpus raised here
         health.health_error("hook", "lexical", e)
         return Decision(None, False, "error")
     if msg and blocking:
@@ -654,7 +654,7 @@ def _evaluate(path, tool_input, append, autonomous, payload):
     # nothing, which is also what it returns for a fact restated in new words.
     try:
         question = memfind_gate(payload, name, ti, text, prior, root, novel=novel, autonomous=autonomous)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001  a guardrail must never break a write; recorded
         health.health_error("hook", "2e", e)
         question = None
     # A non-blocking nudge must still reach the model when the 2e gate blocks,

@@ -39,7 +39,7 @@ def _shell():
     try:
         msg, blocking = bashguard.decide(str(payload["tool_input"].get("command", "")), payload.get("cwd"),
                                          autonomous=os.environ.get("CLAUDE_AUTONOMOUS") == "1")
-    except Exception as e:                  # a guardrail must never break the shell
+    except Exception as e:  # noqa: BLE001  a guardrail must never break the shell
         health.health_error("bashguard", "decision", e)
         return 0
     return adapters.emit(payload, msg, blocking, "bashguard")
@@ -49,7 +49,7 @@ def _search():
     """PreToolUse on Grep or Bash: the store's ranked neighbours, before the search runs."""
     try:
         payload = adapters.read_payload()
-    except Exception as e:                  # a payload normalise cannot read
+    except Exception as e:  # noqa: BLE001  a payload normalise cannot read
         health.health_error("grepassist", "rank", e)
         return grepassist.log("?", "declined", f"error:{type(e).__name__}", "")
     if payload is None:

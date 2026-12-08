@@ -48,7 +48,7 @@ def smoke():
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
             try:
                 rc = memscan.main(["memscan.py", "audit", str(store)])
-            except (Exception, SystemExit) as e:   # a crash or an exit is the finding, named
+            except (Exception, SystemExit) as e:  # noqa: BLE001  a crash or an exit is the finding, named
                 return f"audit raised {type(e).__name__}: {e}"
         if rc:
             return f"audit exited {rc}: {(buf.getvalue().strip().splitlines() or ['no output'])[-1]}"
