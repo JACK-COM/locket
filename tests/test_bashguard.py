@@ -6,10 +6,10 @@ from unittest import mock
 
 from tests.harness import StoreCase
 
-import bashguard  # noqa: E402
-import hosts  # noqa: E402
-import manifest  # noqa: E402
-import paths  # noqa: E402
+import bashguard
+import hosts
+import manifest
+import paths
 
 
 class BashGuard(StoreCase):

@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/piece.mk (4361fcb) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/piece.mk (07fc900) by sync.sh: edit the source and rerun sync.sh, never this copy.
 # The targets every Panoply piece's makefile shares. A piece sets PIECE and VERSION_FILE,
 # includes this file, then adds its own `test`; sync.sh stamps a copy into each piece, so a
 # piece builds without panoply-lib beside it.
@@ -10,10 +10,13 @@
 # piece requires Python 3.11 or later (pyproject.toml), which ruff reads as the target.
 MYPY ?= uvx --quiet --from mypy==2.4.1 mypy
 RUFF ?= uvx --quiet --from ruff==0.17.6 ruff
-# Pyflakes (unused and undefined names), bugbear (likely bugs) and a complexity ceiling.
+# Pyflakes (unused and undefined names), bugbear (likely bugs), a complexity ceiling, imports
+# below code (ruff already allows those after a sys.path change), and RUF100: a `# noqa` that
+# suppresses nothing fails, so a mark left after its finding goes never hides the next one.
 # A function over the ceiling carries `# noqa: C901` until it is split, so the debt stays
-# countable (`make lint-debt`); lower the ceiling as the marks go.
-LINT_RULES ?= F,B,C901
+# countable (`make lint-debt`); lower the ceiling as the marks go. No other linter runs, so a
+# mark naming a rule not selected here is dead and RUF100 says so.
+LINT_RULES ?= F,B,C901,E402,RUF100
 LINT_COMPLEXITY ?= 20
 LINT_PATHS ?= src tests
 
@@ -26,7 +29,7 @@ help: ## | List all available commands
 typecheck: ## | Type-check the source as Python 3.11 reads it ([tool.mypy] in pyproject.toml)
 	$(MYPY)
 
-lint: ## | Lint src and tests: unused names, likely bugs, functions over the complexity ceiling
+lint: ## | Lint src and tests: unused names, likely bugs, functions over the complexity ceiling, dead noqa marks
 	$(RUFF) check --quiet --select $(LINT_RULES) --config lint.mccabe.max-complexity=$(LINT_COMPLEXITY) $(LINT_PATHS)
 
 lint-debt: ## | List every function over the complexity ceiling, marked or not

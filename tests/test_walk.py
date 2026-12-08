@@ -8,11 +8,11 @@ from pathlib import Path
 
 from tests.harness import StoreCase
 
-import corpora  # noqa: E402
-import corpus  # noqa: E402
-import hosts  # noqa: E402
-import manifest  # noqa: E402
-import scaffold  # noqa: E402
+import corpora
+import corpus
+import hosts
+import manifest
+import scaffold
 
 
 class HostHome(StoreCase):

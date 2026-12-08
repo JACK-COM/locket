@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from tests.harness import CMD, SRC
-import trust  # noqa: E402
+import trust
 BAD_RULINGS = "Ruling,Category,Area,Date\nshort,nope,x,not-a-date\n"
 
 
@@ -193,6 +193,13 @@ class TrustNeedsAPerson(Scratch):
         for c in caches:
             self.assertIn(str(c), line)
             self.assertTrue(c.exists(), "nothing is deleted without a person")
+
+    def test_migrate_refuses_an_argument_rather_than_sweeping_every_store(self):
+        self.old_caches()
+        r = self.run_locket("migrate", "all")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("migrate takes no arguments", r.stderr)
+        self.assertNotIn("index: kept them", r.stdout, "the sweep ran though the call was refused")
 
     def test_migrate_deletes_old_caches_once_a_person_agrees(self):
         caches = self.old_caches()

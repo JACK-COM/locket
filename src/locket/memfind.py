@@ -52,8 +52,8 @@ import corpus
 import fsio
 import manifest
 
-import _embed  # noqa: E402  (panoply-lib's embedder ladder, a generated copy beside this file)
-import configure  # noqa: E402
+import _embed  # panoply-lib's embedder ladder, a generated copy beside this file
+import configure
 
 configure.apply()   # ~/.panoply/config.json's embed settings as Locket reads them, under the environment
 

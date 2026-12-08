@@ -564,10 +564,9 @@ REGISTRY_REFUSAL = ("This touches Locket's trust registry or embedder settings (
 
 
 def registry_paths():
-    """The files no agent may write: the trust registry, Locket's config, and the
-    settings files panoply-lib's guard names, which say what a Panoply piece runs and
-    where it sends text."""
-    return [paths.PATHS.registry, paths.PATHS.state / "config.json", *_guard.guarded()]
+    """The files no agent may write: the trust registry and the settings files
+    panoply-lib's guard names, which say what a Panoply piece runs and where it sends text."""
+    return [paths.PATHS.registry, *_guard.guarded()]
 
 
 def is_registry(path):

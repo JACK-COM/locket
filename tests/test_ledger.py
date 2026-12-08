@@ -6,13 +6,13 @@ import unittest
 
 from tests.harness import StoreCase, shown as _shown
 
-import bashguard  # noqa: E402
-import corpora  # noqa: E402
-import corpus  # noqa: E402
-import help_text  # noqa: E402
-import ledger  # noqa: E402
-import manifest  # noqa: E402
-from commands import hygiene  # noqa: E402
+import bashguard
+import corpora
+import corpus
+import help_text
+import ledger
+import manifest
+from commands import hygiene
 
 
 class Ledgers(StoreCase):

@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/web.py (aec4985) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/web.py (912d127) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """web: the one HTTP client the Panoply's pieces use, bounded so a hostile or slow server
 cannot hold a piece, redirect it somewhere it was not sent, or walk it into this machine's
 own network.
@@ -98,6 +98,13 @@ def origin(url: str) -> Tuple[str, str, Optional[int]]:
     except ValueError:
         port = None
     return u.scheme, (u.hostname or "").lower(), port
+
+
+def host_port(url: str) -> str:
+    """`host:port` of `url`, the port explicit (0 when unknown): what a key is confirmed for,
+    so a key confirmed for one port never goes to another. Stored, so its format is fixed."""
+    _, host, port = origin(url)
+    return f"{host}:{port or 0}"
 
 
 def same_site(old: str, new: str) -> bool:
@@ -345,6 +352,13 @@ def _selftest() -> None:
         assert same_site("http://h.example/a", "https://h.example/b")
         assert not same_site("https://h.example/a", "http://h.example/b")      # never down
         assert not same_site("http://h.example/a", "https://h.example:8443/b")
+    # host_port replaced augur's and grille's own copies, whose output is stored as a key's
+    # confirmed host: these are those copies' answers, so the format cannot drift.
+    for url, want in (("https://H.Example/x", "h.example:443"), ("http://h.example", "h.example:80"),
+                      ("http://h.example:8080/", "h.example:8080"), ("http://h.example:99999", "h.example:0"),
+                      ("ftp://h.example/", "h.example:0"), ("not a url", ":0"), ("", ":0"),
+                      ("http://[::1]:11434", "::1:11434")):
+        assert host_port(url) == want, (url, host_port(url))
     with mock.patch.dict(os.environ, {"PANOPLY_DEADLINE": str(time.time() + 5)}):
         assert 4 < (Deadline(60).left() or 0) <= 5 and 4 < (Deadline().left() or 0) <= 5
     for raw in (str(time.time() - 5), str(time.time() + 5000), "soon"):

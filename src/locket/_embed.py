@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/embed.py (d86cafb) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/embed.py (912d127) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """embed: the embedder ladder the Panoply's pieces share.
 
 Ranks text by meaning on whatever this machine can serve, in order: ollama as it
@@ -252,7 +252,12 @@ def _embed_ollama(texts, quiet):
             headers={"Content-Type": "application/json"})
         try:
             with _open(req, TIMEOUT) as r:
-                out.extend(json.load(r)["embeddings"])
+                got = json.load(r)["embeddings"]
+            # Checked per batch: a short batch and a long one can sum to the right total
+            # and pass embed()'s whole-run check with every vector after them misaligned.
+            if len(got) != len(chunk):
+                raise RuntimeError(f"the ollama embedder returned {len(got)} vectors for {len(chunk)} texts")
+            out.extend(got)
         except urllib.error.HTTPError as e:
             # ollama answers a model it does not hold with 404
             if e.code == 404:

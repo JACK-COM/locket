@@ -11,8 +11,8 @@ from pathlib import Path
 
 from tests.harness import fixture_env
 
-import paths  # noqa: E402
-import usage as us  # noqa: E402
+import paths
+import usage as us
 
 def _suite():
     """Offline, against fixture transcripts and a fixture state.db: each response counted

@@ -5,11 +5,11 @@ from pathlib import Path
 
 import tests.harness  # noqa: F401  (puts the source under test on sys.path)
 
-import adapters  # noqa: E402
-import hosts  # noqa: E402
-import paths  # noqa: E402
-import trust  # noqa: E402
-import corpora  # noqa: E402
+import adapters
+import hosts
+import paths
+import trust
+import corpora
 
 
 class Table(unittest.TestCase):

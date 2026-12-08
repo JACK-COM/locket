@@ -5,9 +5,9 @@ from unittest import mock
 
 from tests.harness import StoreCase
 
-import cites  # noqa: E402
-import corpora  # noqa: E402
-from commands import hygiene  # noqa: E402
+import cites
+import corpora
+from commands import hygiene
 
 
 class Cites(StoreCase):

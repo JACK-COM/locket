@@ -3,9 +3,9 @@ import unittest
 
 from tests.harness import DOCS
 
-import claims  # noqa: E402
-import gate  # noqa: E402
-from commands import hygiene  # noqa: E402
+import claims
+import gate
+from commands import hygiene
 
 
 def hook_payload_from(docs, text, top=3):

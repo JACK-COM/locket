@@ -7,10 +7,10 @@ from pathlib import Path
 
 from tests.harness import fixture_env
 
-import _embed  # noqa: E402
-import memfind as mf  # noqa: E402
-import corpora  # noqa: E402
-import manifest  # noqa: E402
+import _embed
+import memfind as mf
+import corpora
+import manifest
 
 def _ranked():
     # A synthetic store, never the live one. Reading whatever this machine holds

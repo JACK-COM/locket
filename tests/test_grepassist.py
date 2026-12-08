@@ -11,10 +11,10 @@ from pathlib import Path
 
 from tests.harness import SRC, StoreCase
 
-import corpora  # noqa: E402
-import grepassist  # noqa: E402
-import manifest  # noqa: E402
-import paths  # noqa: E402
+import corpora
+import grepassist
+import manifest
+import paths
 
 
 class GrepAssist(StoreCase):

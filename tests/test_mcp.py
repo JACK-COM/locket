@@ -7,10 +7,10 @@ from pathlib import Path
 
 from tests.harness import SRC, fixture_env
 
-import locket_mcp as mcp  # noqa: E402
-import corpus  # noqa: E402
-import manifest  # noqa: E402
-import trust  # noqa: E402
+import locket_mcp as mcp
+import corpus
+import manifest
+import trust
 
 def _suite():
     import subprocess, tempfile

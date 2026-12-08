@@ -16,11 +16,11 @@ from pathlib import Path
 
 import tests.harness  # noqa: F401  (puts the source under test on sys.path)
 
-import bashguard  # noqa: E402
-import shellwrites  # noqa: E402
-import pywrites  # noqa: E402
-import gate  # noqa: E402
-import shellscan  # noqa: E402
+import bashguard
+import shellwrites
+import pywrites
+import gate
+import shellscan
 
 BASH = shutil.which("bash")
 CASES = 250

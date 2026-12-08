@@ -9,10 +9,10 @@ from pathlib import Path
 
 from tests.harness import fixture_env
 
-import _embed  # noqa: E402
-import _settings  # noqa: E402
-import configure as cf  # noqa: E402
-from commands import settings  # noqa: E402
+import _embed
+import _settings
+import configure as cf
+from commands import settings
 
 def _suite():
     """Offline, against a throwaway settings file: write, read back, precedence across the

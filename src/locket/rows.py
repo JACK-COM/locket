@@ -24,7 +24,7 @@ import numpy as np
 import claims
 import memfind
 
-import _embed  # noqa: E402  (panoply-lib's embedder ladder, a generated copy beside this file)
+import _embed  # panoply-lib's embedder ladder, a generated copy beside this file
 
 
 class NoEmbedder(RuntimeError):

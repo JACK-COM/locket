@@ -36,8 +36,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import _embed  # noqa: E402
-import _settings  # noqa: E402
+import _embed
+import _settings
 
 PIECE = "locket"
 

@@ -10,13 +10,13 @@ from unittest import mock
 
 from tests.harness import StoreCase
 
-import adapters  # noqa: E402
-import corpora  # noqa: E402
-import gate  # noqa: E402
-import hosts  # noqa: E402
-import ledger  # noqa: E402
-import paths  # noqa: E402
-from adapters import codex, hermes  # noqa: E402
+import adapters
+import corpora
+import gate
+import hosts
+import ledger
+import paths
+from adapters import codex, hermes
 
 
 class Hermes(StoreCase):

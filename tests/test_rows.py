@@ -4,8 +4,8 @@ from pathlib import Path
 
 from tests.harness import fixture_env  # noqa: F401  (puts src/locket on the path)
 
-import memfind as mf  # noqa: E402
-import rows  # noqa: E402
+import memfind as mf
+import rows
 
 
 class Rows(unittest.TestCase):

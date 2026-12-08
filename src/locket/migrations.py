@@ -1,11 +1,9 @@
 """Finishing an upgrade: ordered steps, each a no-op once done, so `locket migrate` is safe
 to run any time. A release that moves something adds one step at the end of `MACHINE`
-(run once per machine) or `STORE` (run on each store, or the one store named).
+(run once per machine), or a per-store loop in `run` when it moves a file inside a store.
 """
 import shlex
 import shutil
-from pathlib import Path
-from typing import Callable
 
 import corpora
 import corpus
@@ -66,27 +64,9 @@ def untrusted_manifests():
 
 MACHINE = (old_caches, unbuilt_index, unpinned_trust, untrusted_manifests)
 
-# Each takes a store's root and returns "none" (never needed), "already" (done before)
-# or what it did, which is printed. Empty until a release moves a file inside a store.
-STORE: tuple[Callable[[Path], str], ...] = ()
-
-
-def run(target=None):
-    """Every step for this machine and each store, or `STORE` alone on the one store named."""
-    one = target is not None
-    if not one:
-        for step in MACHINE:
-            step()
-    roots = [corpus.resolve(target)] if one else list(corpora.raw_corpora().values())   # joined stores too
-    seen, n = set(), 0
-    for r in roots:
-        if r is None or r in seen:
-            continue
-        seen.add(r)
-        for store_step in STORE:
-            what = store_step(r)
-            if what not in ("none", "already") or one:   # done or never needed is not news on a sweep
-                print(f"{r}: {what}"); n += 1
-    if not n:
-        print("migrate: no store needs a change")
+def run():
+    """Every step for this machine. A release that moves a file inside a store adds a
+    per-store loop here, over corpora.raw_corpora() so joined stores are reached too."""
+    for step in MACHINE:
+        step()
     return 0

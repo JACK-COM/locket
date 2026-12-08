@@ -10,9 +10,9 @@ from unittest import mock
 
 from tests.harness import fixture_env
 
-import claims  # noqa: E402
-import corpus  # noqa: E402
-import manifest  # noqa: E402
+import claims
+import corpus
+import manifest
 
 OLD = time.time() - 60          # past the racy window, as a settled corpus is
 FACT = "Silhouette glyphs scale by wingspan across the comparison cards on every page.\n"

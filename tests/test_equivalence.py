@@ -7,11 +7,11 @@ from pathlib import Path
 
 import tests.harness  # noqa: F401  (puts the source under test on sys.path)
 
-import shellwrites  # noqa: E402
-import paths  # noqa: E402
-import claims  # noqa: E402
-import corpus  # noqa: E402
-import shellscan  # noqa: E402
+import shellwrites
+import paths
+import claims
+import corpus
+import shellscan
 
 CASES = 20000
 

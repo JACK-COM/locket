@@ -7,8 +7,8 @@ from unittest import mock
 
 from tests.harness import SRC, StoreCase
 
-import health  # noqa: E402
-import paths  # noqa: E402
+import health
+import paths
 
 
 def _hook_health(fixture):

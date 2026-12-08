@@ -64,6 +64,9 @@ def _init(rest):
 
 
 def _migrate(rest):
+    if rest:        # an argument once named one store; ignoring it would run everything unasked
+        print("migrate takes no arguments", file=sys.stderr)
+        return 1
     import migrations
     return migrations.run()
 

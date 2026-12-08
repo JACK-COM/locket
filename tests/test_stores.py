@@ -10,20 +10,20 @@ from pathlib import Path
 
 from tests.harness import StoreCase
 
-import bashguard  # noqa: E402
-import cites  # noqa: E402
-import claims  # noqa: E402
-import corpora  # noqa: E402
-import corpus  # noqa: E402
-import fsio  # noqa: E402
-import gate  # noqa: E402
-import hosts  # noqa: E402
-import ledger  # noqa: E402
-import manifest  # noqa: E402
-import paths  # noqa: E402
-import scaffold  # noqa: E402
-import trust  # noqa: E402
-from commands import hygiene, overlap, stores  # noqa: E402
+import bashguard
+import cites
+import claims
+import corpora
+import corpus
+import fsio
+import gate
+import hosts
+import ledger
+import manifest
+import paths
+import scaffold
+import trust
+from commands import hygiene, overlap, stores
 
 
 class Stores(StoreCase):

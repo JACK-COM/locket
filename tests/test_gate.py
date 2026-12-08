@@ -10,11 +10,11 @@ from unittest import mock
 
 from tests.harness import DOCS, StoreCase, fixture_env
 
-import claims  # noqa: E402
-import corpus  # noqa: E402
-import gate  # noqa: E402
-import ledger  # noqa: E402
-import manifest  # noqa: E402
+import claims
+import corpus
+import gate
+import ledger
+import manifest
 
 NOVEL = ("Cold-soaked turbines need a longer motoring cycle before light-off on the "
          "northern routes, because the oil viscosity at the scavenge pump stalls the "

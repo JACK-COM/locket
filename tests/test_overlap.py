@@ -7,10 +7,10 @@ import unittest
 
 from tests.harness import DOCS, StoreCase, shown as _shown
 
-import corpora  # noqa: E402
-import corpus  # noqa: E402
-import manifest  # noqa: E402
-from commands import overlap  # noqa: E402
+import corpora
+import corpus
+import manifest
+from commands import overlap
 
 
 class Across(StoreCase):

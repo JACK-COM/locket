@@ -6,7 +6,7 @@ from pathlib import Path
 
 import tests.harness  # noqa: F401  (puts the source under test on sys.path)
 
-import fsio  # noqa: E402
+import fsio
 
 
 class SqliteRows(unittest.TestCase):

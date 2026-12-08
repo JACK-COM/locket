@@ -8,15 +8,15 @@ from pathlib import Path
 
 from tests.harness import fixture_env
 
-import locket as lk  # noqa: E402
-import install  # noqa: E402
-import probes  # noqa: E402
-import cli  # noqa: E402
-from adapters import codex, hermes  # noqa: E402
-from adapters import claude_code  # noqa: E402
-import corpora  # noqa: E402
-import health  # noqa: E402
-import manifest  # noqa: E402
+import locket as lk
+import install
+import probes
+import cli
+from adapters import codex, hermes
+from adapters import claude_code
+import corpora
+import health
+import manifest
 
 def _uninstall():
     """`uninstall --yes` in throwaway homes, in a child process because Locket's paths are

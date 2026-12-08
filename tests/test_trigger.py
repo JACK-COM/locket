@@ -7,10 +7,10 @@ from pathlib import Path
 
 from tests.harness import fixture_env
 
-import manifest  # noqa: E402
-import paths  # noqa: E402
-import trigger as tg  # noqa: E402
-from adapters import hermes  # noqa: E402
+import manifest
+import paths
+import trigger as tg
+from adapters import hermes
 
 def _suite():
     """Offline, in a throwaway home: firing, silencing, blocking, the cap, the quiet

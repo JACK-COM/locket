@@ -49,7 +49,7 @@ def fixture_env():
 
         env = {"LOCKET_REGISTRY": str(p.registry), "LOCKET_HEALTH_DIR": str(p.health_dir),
                "LOCKET_GREPASSIST_LOG": str(p.grepassist_log)}
-        yes = lambda *_a, **_k: True                       # noqa: E731
+        yes = lambda *_a, **_k: True
         # Patched where each name lives: every caller reads `trust.<name>`, so one patch
         # reaches them all.
         with paths.use(p), mock.patch.dict(os.environ, env), \
