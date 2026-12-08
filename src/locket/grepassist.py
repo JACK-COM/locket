@@ -137,7 +137,8 @@ def log(tool, decision, reason, pattern):
     pattern's first 80 characters. A grep that never parsed as one is not logged; a grep
     outside every corpus is (`no-corpus`), because a broken corpus lookup would show as
     exactly that. The file is 0600, since a pattern can carry a secret. Writing must never
-    break the hook, so every failure here is swallowed."""
+    break the hook, so a failure here is recorded by `health_error` and never raised: a log
+    that silently stops would make every later decline unreadable."""
     try:
         trim_log(paths.PATHS.grepassist_log, GREPASSIST_LOG_CAP)
         clean = re.sub(r"[\r\n\t,\"]+", " ", str(pattern))[:80]
@@ -152,8 +153,8 @@ def log(tool, decision, reason, pattern):
             fd = os.open(str(paths.PATHS.grepassist_log), flags, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as fh:
             fh.write(row)                   # one short write: atomic under O_APPEND
-    except Exception:  # noqa: BLE001  a log row is never worth a failed search
-        pass
+    except Exception as e:  # noqa: BLE001  a log row is never worth a failed search; recorded
+        health.health_error("grepassist", "log", e)
     return 0
 
 
