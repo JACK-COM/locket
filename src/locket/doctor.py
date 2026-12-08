@@ -198,7 +198,7 @@ def check_venv(m, row):
             "and cannot import its packages",
             f"rebuild it with Locket's own interpreter: {shlex.quote(sys.executable)} -m venv --clear "
             f"{shlex.quote(str(_embed.VENV))} && {shlex.quote(str(_embed.VENV / 'bin' / 'python'))} "
-            "-m pip install onnxruntime tokenizers")
+            f"-m pip install onnxruntime {_embed.TOK_PIN}")
 
 
 def check_index(m, row):

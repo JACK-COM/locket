@@ -768,7 +768,7 @@ def main(argv):
               + "\n".join("  " + l for l in
                           f"ollama: install it, then  ollama pull {_embed.MODEL}\n"
                           f"in-process, no server:  {sys.executable} -m venv {_embed.VENV} && "
-                          f"{_embed.VENV}/bin/python -m pip install onnxruntime tokenizers".splitlines()))
+                          f"{_embed.VENV}/bin/python -m pip install onnxruntime {_embed.TOK_PIN}".splitlines()))
     print("\nRanked candidates, not a verdict. Read the top file before writing; "
           "this tool cannot tell you a fact is new.")
     return 0

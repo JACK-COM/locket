@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/embed.py (195b322) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/embed.py (44cd2a2) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """embed: the embedder ladder the Panoply's pieces share.
 
 Ranks text by meaning on whatever this machine can serve, in order: ollama as it
@@ -521,18 +521,34 @@ def _embed_onnx(texts, quiet):
 # (opset 21, com.microsoft GatherBlockQuantized). A venv made for an older fastembed
 # can hold one, and it must read as no rung rather than a rung that fails at load.
 ORT_MIN = (1, 23)
+# tokenizers 1.0 (from 1.0.0rc4) encodes only through Tokenizer.compile() and moves padding
+# into the config, both of which _load_onnx predates, and its encode fixes change some token
+# ids, so a 1.x venv would embed outside the space of an index built on 0.x. Adopting it is
+# one decision: compile(), padding and a re-embed. Quoted, because a bare < is a redirect.
+TOK_PIN = "'tokenizers<1'"
+
+
+def _version(v):
+    """The leading major and minor of a version string ('1.0.0rc5' -> (1, 0), '1.dev0' ->
+    (1,)), or None when it does not start with a number, which every check reads as failing."""
+    m = re.match(r"(\d+)(?:\.(\d+))?", v or "")
+    return tuple(int(g) for g in m.groups() if g is not None) if m else None
 
 
 def onnx_status():
     """(usable, why): whether the in-process rung can run here, and if not, the fix."""
     try:
-        ort = _import_onnx()[0]
+        ort, tok = _import_onnx()[:2]
     except ImportError:
-        return False, f"{VENV}/bin/python -m pip install onnxruntime tokenizers"
-    have = tuple(int(p) for p in ort.__version__.split(".")[:2] if p.isdigit())
-    if have < ORT_MIN:
-        return False, (f"onnxruntime {ort.__version__} is too old for the model; "
+        return False, f"{VENV}/bin/python -m pip install onnxruntime {TOK_PIN}"
+    have = _version(getattr(ort, "__version__", ""))
+    if have is None or have < ORT_MIN:
+        return False, (f"onnxruntime {getattr(ort, '__version__', '?')} is too old for the model; "
                        f"{VENV}/bin/python -m pip install -U 'onnxruntime>={ORT_MIN[0]}.{ORT_MIN[1]}'")
+    have = _version(getattr(tok, "__version__", ""))
+    if have is None or have >= (1,):
+        return False, (f"tokenizers {getattr(tok, '__version__', '?')} is not supported yet; "
+                       f"{VENV}/bin/python -m pip install {TOK_PIN}")
     return True, ""
 
 
@@ -561,7 +577,7 @@ def resolve_backend(want=None):
         "no embedder available. Three ways to get one:\n"
         f"  1. ollama 0.36 or later:   install it, then  ollama pull {MODEL}   (the server is started automatically)\n"
         f"  2. in-process, no server, in its own venv (PEP 668 refuses a system pip install):\n"
-        f"       {sys.executable} -m venv {VENV} && {VENV}/bin/python -m pip install onnxruntime tokenizers\n"
+        f"       {sys.executable} -m venv {VENV} && {VENV}/bin/python -m pip install onnxruntime {TOK_PIN}\n"
         f"     (onnxruntime {ORT_MIN[0]}.{ORT_MIN[1]} or later; model {ONNX_MODEL}, 314MB, downloads on first use;\n"
         "      the venv is found automatically)\n"
         "  3. nothing: ranking falls back to word overlap, which cannot see a paraphrase")
