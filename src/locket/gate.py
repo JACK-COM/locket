@@ -579,6 +579,30 @@ def is_registry(path):
         return False
 
 
+PROJECT_NAME_REFUSAL = ("`{name}` is a new file in the project root {root}, and its name carries "
+                        "no prefix from the naming table (`locket help scan`, hook): {prefixes}. "
+                        "Pick the prefix whose line fits what the file holds; if none fits, ask "
+                        "the owner to add one. Never invent a prefix.")
+
+
+def project_name_refusal(path):
+    """The refusal for a new `.md` or `.csv` file created directly in a project root (a
+    folder holding a `PROMPT-*-Session-Summary.md`) whose name is off manifest.PROJECT_FILES,
+    else None. Any write that would create it counts (a Write, an append, an Edit from an
+    empty old_string); one to a file that exists, or in a subfolder, passes. Decidable from
+    the path, so it may block (memory-write §2d)."""
+    p = Path(path)
+    if p.suffix.lower() not in (".md", ".csv") or manifest.project_name_ok(p.name):
+        return None
+    try:
+        if p.exists() or not any(p.parent.glob("PROMPT-*-Session-Summary.md")):
+            return None
+    except OSError:
+        return None
+    return PROJECT_NAME_REFUSAL.format(name=p.name, root=p.parent,
+                                       prefixes=", ".join(manifest.PROJECT_FILES))
+
+
 class Decision(NamedTuple):
     message: Optional[str]  # what the writer is told, or None
     blocking: bool          # the write must not land
@@ -625,6 +649,9 @@ def _evaluate(path, tool_input, append, autonomous, payload):
     cfg = store_config(path) if path else None
     if cfg is not None:
         return Decision(CONFIG_REFUSAL.format(name=cfg[1], store=cfg[0]), True, "refused")
+    named = project_name_refusal(absolute_path(path, payload.get("cwd"))) if path else None
+    if named:
+        return Decision(named, True, "refused")
     ti = {k: v for k, v in tool_input.items() if k != "_append"}
     if append:
         entry = ti.get("content") if ti.get("content") is not None else ti.get("new_string")

@@ -260,4 +260,45 @@ LEDGER_SCHEMAS: dict[str, dict] = {
 }
 
 
+# --- Project file names: the naming table -------------------------------------
+# A project root is a folder holding a `PROMPT-*-Session-Summary.md`. A new `.md` or
+# `.csv` file created directly in one carries a prefix from this table or is exempt,
+# else the write is refused: a filename is decidable from the path. This
+# constant is the table's one home; `usage()` renders it and project-dev points here.
+# Each prefix maps to what the file holds and its end state.
+PROJECT_FILES: dict[str, tuple[str, str]] = {
+    "PROMPT-": ("where the project stands (PROMPT-<Project>-Session-Summary.md)", "none"),
+    "SKILL-": ("what to load before which work (SKILL-<project>-conventions.md)", "none"),
+    "BACKLOG-": ("parked work, deferred ideas, open questions; read by relevance", "none"),
+    "REVIEW-": ("text flagged for deletion review, verbatim, with what breaks if it goes",
+                "empty, then deleted"),
+    "IMPL-": ("one feature's plan", "last phase ships"),
+    "SPEC-": ("how a thing is: rules, a protocol, a design, a data contract", "the thing is retired"),
+    "BRIEF-": ("a pack handed to another agent or session", "its run completes"),
+    "DRAFT-": ("outgoing text: a letter, a post, a reply", "sent"),
+    "RSCH-": ("research findings and evidence", "superseded or angle closed"),
+    "AUDIT-": ("a one-shot assessment and its findings", "hand-off delivered"),
+    "VALIDATION-": ("an idea's validation record", "verdict given"),
+    "DOSSIER-": ("an idea's gauntlet dossier (DOSSIER-<slug>-<date>)", "verdict given"),
+    "TEMPLATE-": ("a skeleton to copy", "none"),
+    "INDEX-": ("script-generated; regenerate, never edit", "none"),
+    "HISTORY-": ("one row per session (HISTORY-<Project>-Sessions.csv)", "none; append-only"),
+    "RULINGS-": ("decisions, as rows", "none"),
+    "CLAIMS-": ("verified facts, as rows", "none"),
+    "LEDGER-": ("any other append-only record", "none"),
+}
+# Shipped docs, fixed single-file names and host instruction files: never prefixed.
+# README and LICENSE match by stem in any case (`readme.md`, `README-dev.md`), never as
+# a bare prefix, so `READMEFOO.md` is still refused.
+PROJECT_FILE_EXEMPT = ("INSTALL-", "MEMORY.md", "SHORT_TERM.md", "CLAUDE.md", "AGENTS.md",
+                       "CHANGELOG.md", "CONTRIBUTING.md")
+
+
+def project_name_ok(name: str) -> bool:
+    """Whether a file name may be created in a project root: a table prefix or an exemption."""
+    stem = name.split(".")[0].upper()
+    return (name.startswith((*PROJECT_FILES, *PROJECT_FILE_EXEMPT))
+            or stem.split("-")[0] in ("README", "LICENSE"))
+
+
 SCHEMA_KEYS = ("columns", "required", "caps", "enum", "pattern")

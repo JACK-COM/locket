@@ -261,6 +261,11 @@ HOOK MODES (PreToolUse entry points, JSON on stdin; not for manual use)
               move rather than a fork. The novelty nudge WARNS in a supervised
               session and blocks only under CLAUDE_AUTONOMOUS; the 2e gate
               blocks, being dischargeable by running one command.
+              In a project root (a folder holding a PROMPT-*-Session-Summary.md),
+              a NEW .md or .csv file created there BLOCKS unless its name takes
+              a prefix below or is exempt (README, LICENSE, INSTALL-, MEMORY.md,
+              SHORT_TERM.md and the host instruction files):
+@@PROJECT_FILES@@
   bashguard   Bash. A heredoc or echo into a schema-governed ledger is read as
               rows and checked as `hook` checks them; a redirect whose rows it
               cannot read warns and names the sweep. Then the same corpora, written through a shell redirect, a
@@ -309,8 +314,9 @@ def manifest_help():
 
 
 def usage():
-    """USAGE with the built-in ledger schemas rendered from manifest.LEDGER_SCHEMAS, so the
-    help is a view of the constant and never a copy of it."""
+    """USAGE with the built-in ledger schemas and the project naming table rendered from
+    manifest.LEDGER_SCHEMAS and manifest.PROJECT_FILES, so the help is a view of the
+    constants and never a copy of them."""
     pad = " " * 19
     lines = []
     for glob, sch in manifest.LEDGER_SCHEMAS.items():
@@ -323,7 +329,9 @@ def usage():
             lines.append(f"{pad}    {c} in " + "|".join(v or "<empty>" for v in vals))
         for c, rx in sch.get("pattern", {}).items():
             lines.append(f"{pad}    {c} matches {rx}")
-    return USAGE.replace("@@BUILTIN_LEDGERS@@", "\n".join(lines))
+    files = "\n".join(f"{' ' * 16}{p:<12}{holds}; ends: {end}"
+                      for p, (holds, end) in manifest.PROJECT_FILES.items())
+    return USAGE.replace("@@BUILTIN_LEDGERS@@", "\n".join(lines)).replace("@@PROJECT_FILES@@", files)
 
 
 EPILOG = """examples:

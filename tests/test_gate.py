@@ -372,5 +372,59 @@ class QuestionGate(StoreCase):
         shutil.rmtree(d, ignore_errors=True)
 
 
+class ProjectNames(unittest.TestCase):
+    """A new .md or .csv file in a project root takes a prefix from manifest.PROJECT_FILES
+    or an exemption; anything else in a project root is refused, and nothing outside one."""
+
+    def setUp(self):
+        env = fixture_env()
+        env.__enter__()
+        self.addCleanup(env.__exit__, None, None, None)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "PROMPT-Demo-Session-Summary.md").write_text("Where the demo stands.\n")
+        (self.root / "notes-old.md").write_text("An existing file.\n")
+
+    def write(self, name, root=None, **ti):
+        return gate.evaluate_write(str((root or self.root) / name), ti or {"content": "x\n"},
+                                   payload=ASKED)
+
+    def test_refuses_an_invented_prefix(self):
+        for name in ("FOO-x.md", "PREREG-plan.md", "B2-notes.md", "READMEFOO.md",
+                     "INVENTORY-nodes.md", "LICENSEE.md", "data.csv"):
+            d = self.write(name)
+            self.assertTrue(d.blocking, name)
+            self.assertEqual(d.checked, "refused", name)
+            self.assertIn("SPEC-", d.message)
+
+    def test_refuses_every_creating_write(self):
+        for ti, append in (({"content": "x\n"}, True), ({"old_string": "", "new_string": "x"}, False)):
+            d = gate.evaluate_write(str(self.root / "FOO-x.md"), ti, append=append, payload=ASKED)
+            self.assertTrue(d.blocking, ti)
+
+    def test_reads_a_relative_path_against_the_session_cwd(self):
+        d = gate.evaluate_write("FOO-x.md", {"content": "x\n"}, payload=dict(ASKED, cwd=str(self.root)))
+        self.assertTrue(d.blocking)
+
+    def test_passes_a_table_prefix_or_an_exemption(self):
+        for name in ("SPEC-x.md", "AUDIT-y.md", "RULINGS-Demo.csv", "README.md", "readme.md",
+                     "README-dev.md", "LICENSE.md", "INSTALL-x.md", "MEMORY.md", "CLAUDE.md"):
+            self.assertNotIn(self.write(name).checked, ("refused", "error"), name)
+
+    def test_passes_what_is_not_a_new_root_file(self):
+        sub = self.root / "docs"
+        sub.mkdir()
+        plain = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, plain, True)
+        cases = [("notes-old.md", None, {"content": "x\n"}),             # exists already
+                 ("notes.txt", None, {"content": "x\n"}),                # neither .md nor .csv
+                 ("notes.md", sub, {"content": "x\n"}),                  # a subfolder
+                 ("notes.md", plain, {"content": "x\n"}),                # no summary: no project root
+                 ("notes-old.md", None, {"old_string": "A", "new_string": "B"})]  # an Edit
+        for name, root, ti in cases:
+            self.assertNotIn(self.write(name, root, **ti).checked, ("refused", "error"), (name, root, ti))
+
+
 if __name__ == "__main__":
     unittest.main()
