@@ -266,6 +266,12 @@ HOOK MODES (PreToolUse entry points, JSON on stdin; not for manual use)
               a prefix below or is exempt (README, LICENSE, INSTALL-, MEMORY.md,
               SHORT_TERM.md and the host instruction files):
 @@PROJECT_FILES@@
+              A packaged install also BLOCKS a tool write (not a shell one)
+              into its own files, such
+              as a bundled skill reached through a host's symlink: the next
+              upgrade would replace it. Bundled skills: src/locket/skills/,
+              linked into a host's skills folder by hand, e.g.
+              ln -s "$(brew --prefix locket)/libexec/skills/project-dev" ~/.claude/skills/
   bashguard   Bash. A heredoc or echo into a schema-governed ledger is read as
               rows and checked as `hook` checks them; a redirect whose rows it
               cannot read warns and names the sweep. Then the same corpora, written through a shell redirect, a

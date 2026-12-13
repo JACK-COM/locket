@@ -25,7 +25,7 @@ Homepage = "https://github.com/JACK-COM/locket"
 version = {attr = "locket.locket.__version__"}
 
 [tool.setuptools.package-data]
-locket = ["INSTALL-locket.md"]
+locket = ["INSTALL-locket.md", "skills/*/*.md"]
 
 [tool.mypy]
 # `make typecheck`. The scripts import their siblings bare, so the package directory is

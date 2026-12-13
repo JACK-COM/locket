@@ -426,5 +426,29 @@ class ProjectNames(unittest.TestCase):
             self.assertNotIn(self.write(name, root, **ti).checked, ("refused", "error"), (name, root, ti))
 
 
+class InstallFiles(unittest.TestCase):
+    """A packaged install refuses writes into its own files, through a link too; a source
+    checkout does not."""
+
+    def test_refuses_only_when_packaged(self):
+        import install
+        tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        pkg = tmp / "libexec"                              # an install: no pyproject.toml above
+        (pkg / "skills" / "project-dev").mkdir(parents=True)
+        (tmp / "skill").symlink_to(pkg / "skills" / "project-dev")
+        target = str(tmp / "skill" / "SKILL.md")
+        with mock.patch.object(gate, "INSTALL_DIR", pkg), mock.patch.object(install, "PACKAGED", True):
+            d = gate.evaluate_write(target, {"old_string": "a", "new_string": "b"}, payload=ASKED)
+            self.assertTrue(d.blocking)
+            self.assertIn("src/locket/skills/", d.message)
+            (tmp / "pyproject.toml").touch()                    # a source checkout: editable
+            (pkg / "src").mkdir()
+            with mock.patch.object(gate, "INSTALL_DIR", pkg / "src"):
+                self.assertFalse(gate.in_install(str(pkg / "src" / "gate.py")))
+        with mock.patch.object(gate, "INSTALL_DIR", pkg), mock.patch.object(install, "PACKAGED", False):
+            self.assertFalse(gate.in_install(str(pkg / "skills" / "project-dev" / "SKILL.md")))
+
+
 if __name__ == "__main__":
     unittest.main()
