@@ -52,7 +52,6 @@ The store's coding discipline and platform rules govern how code is written. Add
 - If another session is working in this repository, take your own `git worktree` on a branch.
 - If the work is named by neither the summary nor an IMPL, say it is out of scope before building; if the owner directs it anyway, record the addition.
 - When a fact settles, move it to its home then, not at close.
-- Before a ship decision (first release, store listing, price, launch, ad spend, outreach), load the store's `distribution` skill.
 
 ## Close
 
