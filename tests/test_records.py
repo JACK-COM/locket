@@ -15,6 +15,8 @@ import gate
 import health
 import manifest
 import records
+import records_nest
+import records_validate
 from commands import hygiene
 
 PHASE_LINE = r"- \[[ x]\] \d+\. .+ \| done when: .+"
@@ -237,7 +239,7 @@ class Records(StoreCase):
         for n in range(10):
             ph = [f"- [ ] 1. Runs n{n + 1}.md | done when: x"]
             (ops / f"n{n}.md").write_text(op(ph, parent=f"n{n - 1}.md#1" if n else None))
-        f = records.nest_rules(records.Doc((ops / "n9.md").read_text()), OPS["schema"], ops / "n9.md", self.store)
+        f = records_nest.nest_rules(records.Doc((ops / "n9.md").read_text()), OPS["schema"], ops / "n9.md", self.store)
         assert any("deeper than 8 levels" in x.text for x in f), f
 
     # ------------------------------------------------------------ the CLI
@@ -285,7 +287,7 @@ class Records(StoreCase):
         both = bad.replace(PHASES[1], "- [ ] 2. broken")
         d = self.gate(self.store / "ops" / "n.md", {"content": both})
         assert d.blocking and "fits no line shape" in d.message, "a NUL parent must not discard the row verdict"
-        with mock.patch.object(records, "nest_rules", side_effect=ValueError("boom")), \
+        with mock.patch.object(records_nest, "nest_rules", side_effect=ValueError("boom")), \
                 mock.patch.object(health, "health_error") as he:
             d = self.gate(self.store / "ops" / "n.md", {"content": op(PHASES).replace("## Blocking\n", "")})
         assert d.blocking and "[state]" in d.message and he.called, "a nest stage that raises loses only its own"
@@ -328,7 +330,7 @@ class Records(StoreCase):
 
     def test_a_heading_unit_pattern_names_its_level(self):
         sch = {"sections": [{"heading": r"(?:## Cycle|## Week) .+", "entry-unit": "heading", "entries": "top"}]}
-        f = records.check_schema(sch, "x")
+        f = records_validate.check_schema(sch, "x")
         assert any("must open with its level's `#` run" in x for x in f), f
 
     def test_load_checks_only_governed_phase_lines_and_skips_plugin_skills(self):

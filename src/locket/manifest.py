@@ -63,7 +63,7 @@ def manifest_data(root: fsio.StrPath) -> dict:
 _STR_LIST = {"type": "array", "items": {"type": "string"}}
 
 
-# One `record_schemas` schema; records.py reads it and `records.validate` checks what JSON
+# One `record_schemas` schema; records.py reads it and `records_validate.validate` checks what JSON
 # structure cannot: the vocabulary, every regex, and two patterns matching one file.
 _RECORD_SECTION = {
     "type": "object", "additionalProperties": False,
@@ -222,8 +222,8 @@ def validate_manifest(root: fsio.StrPath) -> list[str]:
         if x is not None and x not in LEDGER_SCHEMAS:
             out.append(f"ledgers[{i}].extends: {x!r} is no built-in; one of {', '.join(LEDGER_SCHEMAS)}")
     if isinstance(data, dict) and data.get("record_schemas") is not None:
-        import records                      # records imports this module
-        out += records.validate(data["record_schemas"], Path(root).expanduser())
+        import records_validate             # records imports this module
+        out += records_validate.validate(data["record_schemas"], Path(root).expanduser())
     return out
 
 

@@ -21,6 +21,10 @@ Each finding carries its class, because the classes take different postures:
   already off its schema never locks every later edit; a `legacy` file is exempt.
 - `nest`: an op's place among its siblings (its parent resolves and names it, one op
   claims it, no loop, at most MAX_DEPTH levels). Warns supervised, refused autonomous.
+
+The nest rules live in records_nest.py and a schema's validation in records_validate.py;
+both read this module's Doc and section machinery, and this module is the surface the
+gate, the Codex adapter, `locket conform` and the manifest check import.
 """
 import difflib
 import re
@@ -151,102 +155,10 @@ def governed_files(root: Path) -> dict[Path, Governed]:
     return out
 
 
-# ---------------------------------------------------------------- validation (locket schema <dir>)
-
-def _rx_ok(rx: object, where: str, out: list[str]) -> None:
-    if not isinstance(rx, str):
-        return
-    try:
-        re.compile(rx)
-    except re.error as e:
-        out.append(f"{where}: regex {rx!r} does not compile ({e})")
-
-
-def _type_ok(t: object) -> bool:
-    return isinstance(t, str) and (t in TYPES or _enum_values(t) is not None)
-
-
 def _enum_values(t: str) -> Optional[list[str]]:
     """The values of an `enum:[a, b, c*]` type, or None for any other type text."""
     m = re.fullmatch(r"enum:\[(.*)\]", t.strip())
     return [v.strip() for v in m.group(1).split(",") if v.strip()] if m else None
-
-
-def _check_section(s: dict, where: str, out: list[str]) -> None:
-    unit = s.get("entry-unit", "line")
-    if unit not in UNITS:
-        out.append(f"{where}.entry-unit: {unit!r} is not one of {', '.join(UNITS)}")
-    if unit == "heading" and not s.get("heading"):
-        out.append(f"{where}: an entry-unit of heading needs `heading`, the pattern its entries' headings take")
-    elif unit == "heading" and isinstance(s.get("heading"), str) and not _heading_level(s["heading"]):
-        out.append(f"{where}.heading: {s['heading']!r} must open with its level's `#` run (`## ...`), "
-                   f"which names the entries' heading level")
-    if unit == "line" and not s.get("at"):
-        out.append(f"{where}: a section of lines needs `at`, the regex of the heading opening it")
-    ent = s.get("entries", "any")
-    if isinstance(ent, str) and ent.startswith("after "):
-        _rx_ok(ent[6:], f"{where}.entries", out)
-    elif ent not in ENTRIES:
-        out.append(f"{where}.entries: {ent!r} is not one of {', '.join(ENTRIES)} or `after <heading-regex>`")
-    if s.get("removal", "allowed") not in REMOVALS:
-        out.append(f"{where}.removal: {s.get('removal')!r} is not one of {', '.join(REMOVALS)}")
-    for k in ("at", "heading"):
-        _rx_ok(s.get(k), f"{where}.{k}", out)
-    for i, rx in enumerate(s.get("line") or []):
-        _rx_ok(rx, f"{where}.line[{i}]", out)
-    if isinstance(s.get("fold"), dict):
-        _rx_ok(s["fold"].get("below"), f"{where}.fold.below", out)
-
-
-def check_schema(sch: dict, where: str) -> list[str]:
-    """Findings for one schema's vocabulary: a type, unit, removal or entries value this
-    module does not read, and every regex that does not compile."""
-    out: list[str] = []
-    fm: dict = sch["frontmatter"] if isinstance(sch.get("frontmatter"), dict) else {}
-    for k, t in (fm.get("keys") or {}).items():
-        if not _type_ok(t):
-            out.append(f"{where}.frontmatter.keys.{k}: {t!r} is not one of {', '.join(TYPES)} or enum:[...]")
-    for k in fm.get("required") or []:
-        if k not in (fm.get("keys") or {}):
-            out.append(f"{where}.frontmatter.required: {k!r} is not among the keys")
-    for i, rx in enumerate(sch.get("headings") or []):
-        _rx_ok(rx, f"{where}.headings[{i}]", out)
-    for i, s in enumerate(sch.get("sections") or []):
-        if isinstance(s, dict):
-            _check_section(s, f"{where}.sections[{i}]", out)
-    return out
-
-
-def validate(entries: object, root: Path) -> list[str]:
-    """Findings for a manifest's `record_schemas` past its JSON structure: a pattern that
-    leaves the store, a schema's vocabulary and regexes, and an existing file two patterns
-    match, since only the first would govern it."""
-    if not isinstance(entries, list):
-        return []
-    out: list[str] = []
-    hits: dict[str, list[int]] = {}
-    for i, e in enumerate(entries):
-        if not isinstance(e, dict):
-            continue
-        pat, sch = e.get("pattern"), e.get("schema")
-        if isinstance(sch, dict):
-            out += check_schema(sch, f"record_schemas[{i}].schema")
-        if not isinstance(pat, str):
-            continue
-        if not manifest.inside(pat):
-            out.append(f"record_schemas[{i}].pattern: {pat!r} leaves the store")
-            continue
-        try:
-            for f in root.glob(pat):
-                if f.is_file():
-                    hits.setdefault(f.relative_to(root).as_posix(), []).append(i)
-        except (OSError, ValueError, NotImplementedError) as ex:
-            out.append(f"record_schemas[{i}].pattern: {pat!r} cannot be walked ({ex})")
-    for rel, idx in sorted(hits.items()):
-        if len(idx) > 1:
-            out.append(f"record_schemas: {rel} matches patterns {', '.join(f'[{i}]' for i in idx)}; "
-                       f"only the first governs it")
-    return out
 
 
 # ---------------------------------------------------------------- reading a record
@@ -579,8 +491,9 @@ def _state_rules(doc: Doc, schema: dict, path: Path, store: Path,
             out.append(Finding(STATE, 0, f"required heading /{rx}/ is missing or out of order"))
         else:
             at = h + 1
+    import records_nest                     # it reads this module's Doc, so it is imported late
     try:
-        return out + nest_rules(doc, schema, path, store, docs)
+        return out + records_nest.nest_rules(doc, schema, path, store, docs)
     except Exception as e:  # noqa: BLE001  a nest that cannot be read loses its findings, never the others
         import health
         health.health_error("hook", "nest", e)
@@ -608,7 +521,8 @@ def conformance(before: str, after: str, schema: dict, path: fsio.StrPath, store
     if legacy is None:
         legacy = is_legacy(schema, path, store)
     if not legacy and b.lines:              # a deleted file has no state to judge
-        docs = sibling_docs(schema, path) if isinstance(schema.get("nest"), dict) else {}
+        import records_nest
+        docs = records_nest.sibling_docs(schema, path) if isinstance(schema.get("nest"), dict) else {}
         was = {f.text for f in _state_rules(a, schema, path, store, docs)} if a.lines else set()
         out += [f for f in _state_rules(b, schema, path, store, docs) if f.text not in was]
     return out
@@ -659,118 +573,6 @@ def positionless(added: str, schema: dict, store: fsio.StrPath) -> list[Finding]
                 out += [Finding(ROW, 0, f"Load {bad}") for bad in
                         (_skill_problem(n, store) for n in LOAD.findall(line)) if bad]
     return out
-
-
-# ---------------------------------------------------------------- nest rules (ops)
-
-def _resolve(ref: str, child: Path, store: Path, writing: Optional[Path] = None) -> Optional[Path]:
-    """The file an op-ref's file part names, beside `child` or at the store root, inside
-    the store; `writing` counts as existing, being the file about to land."""
-    for c in (child.parent / ref, store / ref):
-        try:
-            q = c.resolve()
-            if (q.is_file() or q == writing) and store.resolve() in q.parents:
-                return q
-        except (OSError, RuntimeError, ValueError):     # ValueError: a NUL in the name
-            continue
-    return None
-
-
-def _names(line: str, name: str) -> bool:
-    return re.search(r"(?<![\w.-])" + re.escape(name) + r"(?![\w-])", line) is not None
-
-
-def phase_line(doc: Doc, n: int) -> Optional[str]:
-    for ln in doc.lines[doc.body:]:
-        m = PHASE.fullmatch(ln)
-        if m and int(m.group(2)) == n:
-            return ln
-    return None
-
-
-def _phase_lines(doc: Doc) -> list[str]:
-    return [ln for ln in doc.lines[doc.body:] if PHASE.fullmatch(ln)]
-
-
-def sibling_docs(schema: dict, path: Path) -> dict[Path, Doc]:
-    """The other files beside `path` that this same schema governs, each read once."""
-    try:
-        sibs = sorted(q.resolve() for q in path.parent.glob("*" + path.suffix)
-                      if q.is_file() and q.resolve() != path.resolve())
-    except (OSError, ValueError):
-        return {}
-    out = {}
-    for q in sibs:
-        g = schema_for(q)
-        if g is not None and g.schema == schema:
-            out[q] = Doc(fsio.read_or_empty(q))
-    return out
-
-
-def nest_rules(doc: Doc, schema: dict, path: Path, store: Path,
-               docs: Optional[dict[Path, Doc]] = None) -> list[Finding]:
-    """An op's place in its nest, read from `doc` for this file and from disk for the
-    others: its parent resolves and that phase names it, one op names it, the chain up has
-    no loop and stays within MAX_DEPTH, and every child pointing here is still named.
-    `docs` is `sibling_docs`, built once by a caller judging two texts."""
-    nest = schema.get("nest")
-    if not isinstance(nest, dict):
-        return []
-    key = str(nest.get("key") or "parent")
-    out: list[Finding] = []
-    docs = sibling_docs(schema, path) if docs is None else docs
-    ref = doc.front().get(key, ("", 0))[0]
-    m = OP_REF.fullmatch(ref) if ref else None
-    if m:
-        parent, n = _resolve(m.group(1), path, store), int(m.group(2))
-        if parent is None:
-            out.append(Finding(NEST, 0, f"{key} {ref!r} resolves to no file in the store"))
-        else:
-            pdoc = docs.get(parent) or Doc(fsio.read_or_empty(parent))
-            line = phase_line(pdoc, n)
-            if line is None:
-                out.append(Finding(NEST, 0, f"{key} {parent.name} has no phase {n}"))
-            elif not _names(line, path.name):
-                out.append(Finding(NEST, 0, f"phase {n} of {parent.name} does not name {path.name}; "
-                                            f"write the parent's phase line first"))
-        out += _walk(path, ref, key, store, docs)
-    claims = {q: [ln for ln in _phase_lines(d)] for q, d in docs.items()}
-    claim = [q.name for q, lines in claims.items() if any(_names(ln, path.name) for ln in lines)]
-    if len(claim) > 1:
-        out.append(Finding(NEST, 0, f"{path.name} is claimed by {len(claim)} ops ({', '.join(claim)}); one may"))
-    mine = _phase_lines(doc)
-    for q in docs:                          # an op this file claims that another already does
-        if any(_names(ln, q.name) for ln in mine):
-            also = [o.name for o, lines in claims.items() if o != q and any(_names(ln, q.name) for ln in lines)]
-            if also:
-                out.append(Finding(NEST, 0, f"{q.name} is already claimed by {', '.join(also)}; one op may"))
-    for q, d in docs.items():
-        cm = OP_REF.fullmatch(d.front().get(key, ("", 0))[0])
-        if cm and _resolve(cm.group(1), q, store) == path.resolve():
-            line = phase_line(doc, int(cm.group(2)))
-            if line is None or not _names(line, q.name):
-                out.append(Finding(NEST, 0, f"child {q.name} points at phase {cm.group(2)}, which no longer "
-                                            f"names it; close the child first"))
-    return out
-
-
-def _walk(path: Path, ref: str, key: str, store: Path, docs: dict[Path, Doc]) -> list[Finding]:
-    seen, chain, cur, depth = {path.resolve()}, [path.name], path, 0
-    while ref:
-        m = OP_REF.fullmatch(ref)
-        nxt = _resolve(m.group(1), cur, store, writing=path.resolve()) if m else None
-        if nxt is None:
-            return []
-        depth += 1
-        chain.append(nxt.name)
-        if nxt in seen:
-            return [Finding(NEST, 0, "the nest loops: " + " -> ".join(chain))]
-        if depth > MAX_DEPTH:
-            return [Finding(NEST, 0, f"the nest is deeper than {MAX_DEPTH} levels: " + " -> ".join(chain))]
-        seen.add(nxt)
-        d = docs.get(nxt) or Doc(fsio.read_or_empty(nxt))
-        cur, ref = nxt, d.front().get(key, ("", 0))[0]
-    return []
 
 
 # ---------------------------------------------------------------- the phase-tick nudge
