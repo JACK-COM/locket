@@ -264,7 +264,8 @@ HOOK MODES (PreToolUse entry points, JSON on stdin; not for manual use)
               In a project root (a folder holding a PROMPT-*-Session-Summary.md),
               a NEW .md or .csv file created there BLOCKS unless its name takes
               a prefix below or is exempt (README, LICENSE, INSTALL-, MEMORY.md,
-              SHORT_TERM.md and the host instruction files):
+              SHORT_TERM.md, the host instruction files, CHANGELOG.md,
+              CONTRIBUTING.md, SECURITY.md and CODE_OF_CONDUCT.md):
 @@PROJECT_FILES@@
               A packaged install also BLOCKS a tool write (not a shell one)
               into its own files, such

@@ -289,15 +289,17 @@ PROJECT_FILES: dict[str, tuple[str, str]] = {
 }
 # Shipped docs, fixed single-file names and host instruction files: never prefixed.
 # README and LICENSE match by stem in any case (`readme.md`, `README-dev.md`), never as
-# a bare prefix, so `READMEFOO.md` is still refused.
-PROJECT_FILE_EXEMPT = ("INSTALL-", "MEMORY.md", "SHORT_TERM.md", "CLAUDE.md", "AGENTS.md",
-                       "CHANGELOG.md", "CONTRIBUTING.md")
+# a bare prefix, so `READMEFOO.md` is still refused. Fixed names match exactly, so
+# `MEMORY.md.csv` is refused; only INSTALL- is a prefix.
+PROJECT_FILE_EXEMPT = frozenset({"MEMORY.md", "SHORT_TERM.md", "CLAUDE.md", "AGENTS.md",
+                                 "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md",
+                                 "CODE_OF_CONDUCT.md"})
 
 
 def project_name_ok(name: str) -> bool:
     """Whether a file name may be created in a project root: a table prefix or an exemption."""
     stem = name.split(".")[0].upper()
-    return (name.startswith((*PROJECT_FILES, *PROJECT_FILE_EXEMPT))
+    return (name in PROJECT_FILE_EXEMPT or name.startswith((*PROJECT_FILES, "INSTALL-"))
             or stem.split("-")[0] in ("README", "LICENSE"))
 
 

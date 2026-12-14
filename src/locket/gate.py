@@ -604,7 +604,6 @@ def project_name_refusal(path):
                                        prefixes=", ".join(manifest.PROJECT_FILES))
 
 
-INSTALL_DIR = Path(__file__).resolve().parent
 INSTALL_REFUSAL = ("This write lands in Locket's installed files ({dir}), which the next upgrade "
                    "replaces, so the edit would be lost. A skill Locket ships is edited in "
                    "Locket's repository (https://github.com/JACK-COM/locket, src/locket/skills/) "
@@ -615,8 +614,8 @@ def in_install(real):
     """Whether the resolved path `real` lies in this packaged install, a bundled skill
     reached through a host's symlink among it. Never in a source checkout (pyproject.toml
     two levels up), which an editable install also enters as packaged."""
-    return (install.PACKAGED and not (INSTALL_DIR.parent.parent / "pyproject.toml").exists()
-            and Path(real).is_relative_to(INSTALL_DIR))
+    return (install.PACKAGED and not (install.HERE.parent.parent / "pyproject.toml").exists()
+            and Path(real).is_relative_to(install.HERE))
 
 
 class Decision(NamedTuple):
@@ -661,13 +660,13 @@ def _evaluate(path, tool_input, append, autonomous, payload):
                                   or corpora.corpus_for(real) is not None):
         path = real                         # a link or alias is judged as the file it reaches
     if real and in_install(real):
-        return Decision(INSTALL_REFUSAL.format(dir=INSTALL_DIR), True, "refused")
+        return Decision(INSTALL_REFUSAL.format(dir=install.HERE), True, "refused")
     if path and is_registry(path):
         return Decision(REGISTRY_REFUSAL.format(reg=paths.PATHS.registry), True, "refused")
     cfg = store_config(path) if path else None
     if cfg is not None:
         return Decision(CONFIG_REFUSAL.format(name=cfg[1], store=cfg[0]), True, "refused")
-    named = project_name_refusal(absolute_path(path, payload.get("cwd"))) if path else None
+    named = project_name_refusal(real) if real else None   # a link judged where it lands
     if named:
         return Decision(named, True, "refused")
     ti = {k: v for k, v in tool_input.items() if k != "_append"}

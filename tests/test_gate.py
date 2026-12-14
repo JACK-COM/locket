@@ -392,7 +392,8 @@ class ProjectNames(unittest.TestCase):
 
     def test_refuses_an_invented_prefix(self):
         for name in ("FOO-x.md", "PREREG-plan.md", "B2-notes.md", "READMEFOO.md",
-                     "INVENTORY-nodes.md", "LICENSEE.md", "data.csv"):
+                     "INVENTORY-nodes.md", "LICENSEE.md", "data.csv", "MEMORY.md.csv",
+                     "CLAUDE.md.md"):
             d = self.write(name)
             self.assertTrue(d.blocking, name)
             self.assertEqual(d.checked, "refused", name)
@@ -407,9 +408,18 @@ class ProjectNames(unittest.TestCase):
         d = gate.evaluate_write("FOO-x.md", {"content": "x\n"}, payload=dict(ASKED, cwd=str(self.root)))
         self.assertTrue(d.blocking)
 
+    def test_judges_a_link_by_where_it_lands(self):
+        plain = Path(tempfile.mkdtemp())                    # a link outside any project root
+        self.addCleanup(shutil.rmtree, plain, True)
+        (plain / "notes.md").symlink_to(self.root / "FOO-x.md")   # creating it lands in the root
+        d = self.write("notes.md", plain)
+        self.assertTrue(d.blocking)
+        self.assertEqual(d.checked, "refused")
+
     def test_passes_a_table_prefix_or_an_exemption(self):
         for name in ("SPEC-x.md", "AUDIT-y.md", "RULINGS-Demo.csv", "README.md", "readme.md",
-                     "README-dev.md", "LICENSE.md", "INSTALL-x.md", "MEMORY.md", "CLAUDE.md"):
+                     "README-dev.md", "LICENSE.md", "INSTALL-x.md", "MEMORY.md", "CLAUDE.md",
+                     "SECURITY.md", "CODE_OF_CONDUCT.md"):
             self.assertNotIn(self.write(name).checked, ("refused", "error"), name)
 
     def test_passes_what_is_not_a_new_root_file(self):
@@ -438,15 +448,15 @@ class InstallFiles(unittest.TestCase):
         (pkg / "skills" / "project-dev").mkdir(parents=True)
         (tmp / "skill").symlink_to(pkg / "skills" / "project-dev")
         target = str(tmp / "skill" / "SKILL.md")
-        with mock.patch.object(gate, "INSTALL_DIR", pkg), mock.patch.object(install, "PACKAGED", True):
+        with mock.patch.object(install, "HERE", pkg), mock.patch.object(install, "PACKAGED", True):
             d = gate.evaluate_write(target, {"old_string": "a", "new_string": "b"}, payload=ASKED)
             self.assertTrue(d.blocking)
             self.assertIn("src/locket/skills/", d.message)
             (tmp / "pyproject.toml").touch()                    # a source checkout: editable
             (pkg / "src").mkdir()
-            with mock.patch.object(gate, "INSTALL_DIR", pkg / "src"):
+            with mock.patch.object(install, "HERE", pkg / "src"):
                 self.assertFalse(gate.in_install(str(pkg / "src" / "gate.py")))
-        with mock.patch.object(gate, "INSTALL_DIR", pkg), mock.patch.object(install, "PACKAGED", False):
+        with mock.patch.object(install, "HERE", pkg), mock.patch.object(install, "PACKAGED", False):
             self.assertFalse(gate.in_install(str(pkg / "skills" / "project-dev" / "SKILL.md")))
 
 
