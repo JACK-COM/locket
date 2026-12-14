@@ -129,6 +129,41 @@ MANIFEST
                    Default: the built-ins alone, which are:
 @@BUILTIN_LEDGERS@@
 
+  WHAT SHAPE MUST A STRUCTURED MARKDOWN RECORD KEEP?
+  record_schemas   A list of {"pattern", "schema"}. `pattern` is a glob relative
+                   to the store root (`*` stops at a slash, `**/` spans
+                   directories); the first entry matching a file governs it,
+                   corpus member or not. `schema` takes:
+                   frontmatter {"keys": {key: type}, "required": [keys]}, a type
+                     being string, date (YYYY-MM-DD), enum:[a, b, c*] (a trailing
+                     * matches by prefix), skill-ref (skills/<name>/SKILL.md in
+                     the store) or op-ref (<file>#<phase number>);
+                   headings [regex], required in this order;
+                   sections [{...}], each a section of lines under the heading
+                     its `at` regex finds, or with "entry-unit": "heading" a run
+                     of sibling headings each of which is one entry, matching
+                     `heading`. `line` [regex]: an added line in the section
+                     matches one whole. `entries`: top, bottom, any (default)
+                     or "after <heading-regex>", where a new entry goes.
+                     `removal`: allowed (default), forbidden, or in-place, which
+                     lets a line be rewritten where it stands. `fold` {"tier",
+                     "below"}: that cycle may remove and reorder entries past
+                     the block of the heading `below` finds;
+                   legacy [paths], exempt from state and nest rules until
+                     converted;
+                   nest {"key", "max-depth"}: the frontmatter key (default
+                     parent) naming `<file>#<phase>`; that phase line must name
+                     the file, one op may claim it, no loop, at most max-depth
+                     (default 8) levels.
+                   A change is judged on the lines it changes, never on the
+                   file's history. A row-local rule (a line or heading shape, a
+                   frontmatter value, a `Load [[skill]]` naming no skill) and a
+                   state rule the change breaks (a required heading or key)
+                   refuse the write in every session; a position, removal or
+                   nest finding warns in a supervised session and refuses under
+                   CLAUDE_AUTONOMOUS. `conform` renders and checks it.
+                   Default: none.
+
   HOW DOES THIS STORE CONNECT TO THE REST?
   name             What do `corpora` and a store argument call this store? A
                    string. Default: the directory's basename. Host stores and
@@ -188,6 +223,13 @@ MODES
             Then every declared CSV (a ledger or a registered source) past
             5 MB, each a finding: the file stays whole, and `doctor` times
             the write hook on the largest.
+  conform   structured records against their `record_schemas` entry. `--show
+            FILE` prints the schema governing it; `--before DIR [FILE ...]`
+            judges each file's change since its copy at DIR/<store-relative
+            path>, a missing side read as empty, every governed file and copy
+            when none is named, `--tier NAME` naming the cycle for a fold
+            exemption; `conform FILE ...` reports the state rules as the files
+            stand, with lines already off shape listed apart as history.
   budget    bytes, dated history clauses listed by line (the reconsolidation
             worklist: `*Refinement, <date>:*`, `<date>: Resolved:`, `Update
             <date>`), longest prose paragraph. Nothing else measures a file
@@ -227,7 +269,9 @@ MODES
             (`init` does this too), so an editor mapped to that path hints every
             `locket.json` by filename; with DIR, check that directory's manifest
             against it instead: an unknown key with a did-you-mean, a wrong type,
-            a malformed `sources` or `ledgers` entry. `locket help install`
+            a malformed `sources` or `ledgers` entry, a `record_schemas` regex
+            that does not compile or word it does not read, and an existing
+            file two of its patterns match. `locket help install`
             names the editor side.
   migrate   finish an upgrade: whatever a release needs from this machine.
             A no-op when nothing is pending, so run it after every upgrade.
@@ -255,6 +299,11 @@ HOOK MODES (PreToolUse entry points, JSON on stdin; not for manual use)
   hook        Write|Edit. On a `.csv` path a schema governs, the ledger check:
               a row over a cap, outside its enum or off its pattern BLOCKS,
               the one refusal here on a question the tool can decide (§2d).
+              On a file a `record_schemas` entry governs, its schema first,
+              corpus member or not: the file on disk against the text about
+              to land (an Edit whose old_string is absent, or repeated without
+              replace_all, gets no verdict; a Codex patch's lines, having no
+              position, are judged on shape alone).
               On markdown, the 2c novelty nudge and the 2e memfind gate. Both
               subtract text already filed under archive/ first, since 4 archives
               superseded text BEFORE it is rewritten over, so a match there is a

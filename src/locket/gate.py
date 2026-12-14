@@ -621,7 +621,7 @@ def in_install(real):
 class Decision(NamedTuple):
     message: Optional[str]  # what the writer is told, or None
     blocking: bool          # the write must not land
-    checked: str            # "refused", "ledger", "csv", "outside", "store", or "error"
+    checked: str            # "refused", "ledger", "csv", "record", "outside", "store", or "error"
 
 
 def evaluate_write(path, tool_input, *, append=False, autonomous=False, payload=None):
@@ -676,6 +676,40 @@ def _evaluate(path, tool_input, append, autonomous, payload):
     ti["file_path"] = path
     if path.lower().endswith(".csv"):
         return _csv_decision(path, ti, append)
+    # A record schema is checked before the corpus test, as a CSV's is, and composes with
+    # it: `ops/` is no corpus member, and a corpus file such as CHECKPOINTS.md takes both.
+    rec = _record_decision(path, ti, append, autonomous)
+    if rec is not None and rec.blocking:
+        return rec
+    d = _corpus_decision(path, ti, append, autonomous, payload)
+    if rec is None:
+        return d
+    if not d.message:
+        return rec
+    lead = rec.message.replace(_RECORD_WARN, _RECORD_STOP, 1) if d.blocking and rec.message else rec.message
+    return Decision("\n\n".join(x for x in (lead, d.message) if x), d.blocking, d.checked)
+
+
+_RECORD_WARN = "in ways that warn in a supervised session"
+_RECORD_STOP = "and the write is refused for the reason below"
+
+
+def _record_decision(path, ti, append, autonomous):
+    """The record-schema branch: None where no schema governs the file or no verdict can
+    be reached, else its Decision. Fails open like every stage."""
+    try:
+        import records
+        got = records.gate_decision(path, ti, append, autonomous)
+    except Exception as e:  # noqa: BLE001  a guardrail must never break a write; recorded
+        health.health_error("hook", "record", e)
+        return None
+    if got is None:
+        return None
+    return Decision(got[0], got[1], "record")
+
+
+def _corpus_decision(path, ti, append, autonomous, payload):
+    """The markdown checks on a corpus file: the lexical nudge, then the 2e question."""
     root = corpora.corpus_for(path)
     if root is None:
         return Decision(None, False, "outside")

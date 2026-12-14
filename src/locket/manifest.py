@@ -63,6 +63,45 @@ def manifest_data(root: fsio.StrPath) -> dict:
 _STR_LIST = {"type": "array", "items": {"type": "string"}}
 
 
+# One `record_schemas` schema; records.py reads it and `records.validate` checks what JSON
+# structure cannot: the vocabulary, every regex, and two patterns matching one file.
+_RECORD_SECTION = {
+    "type": "object", "additionalProperties": False,
+    "properties": {
+        "at": {"type": "string", "description": "Regex of the heading opening a section of lines."},
+        "heading": {"type": "string", "description": "Regex an added heading in the section matches whole; "
+                    "for an entry-unit of heading, the pattern of each entry's heading."},
+        "line": {**_STR_LIST, "description": "Regexes; an added line in the section matches one whole."},
+        "entries": {"type": "string", "description": "Where a new entry goes: top, bottom, any, or "
+                    "`after <heading-regex>`. Default any."},
+        "entry-unit": {"type": "string", "description": "line (default) or heading, where each sibling "
+                       "heading block is one entry."},
+        "removal": {"type": "string", "description": "forbidden, allowed (default), or in-place, which lets a "
+                    "line be rewritten where it stands."},
+        "fold": {"type": "object", "additionalProperties": False, "required": ["tier", "below"],
+                 "properties": {"tier": {"type": "string", "description": "The cycle whose runs may remove "
+                                         "and reorder entries."},
+                                "below": {"type": "string", "description": "Regex of the heading whose block "
+                                          "stays untouched; the exemption starts after it."}}}}}
+
+
+_RECORD_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "properties": {
+        "frontmatter": {"type": "object", "additionalProperties": False, "properties": {
+            "keys": {"type": "object", "additionalProperties": {"type": "string"},
+                     "description": "{key: type}: string, date, enum:[a, b, c*], skill-ref or op-ref."},
+            "required": {**_STR_LIST, "description": "Keys a file must carry."}}},
+        "headings": {**_STR_LIST, "description": "Regexes of headings a file must carry, in this order."},
+        "sections": {"type": "array", "items": _RECORD_SECTION},
+        "legacy": {**_STR_LIST, "description": "Store-relative files exempt from state and nest rules "
+                   "until converted; the list only shrinks."},
+        "nest": {"type": "object", "additionalProperties": False, "properties": {
+            "key": {"type": "string", "description": "The frontmatter key naming the parent, `<file>#<phase>`. "
+                    "Default parent."},
+            "max-depth": {"type": "integer", "description": "Levels a nest may reach. Default 8."}}}}}
+
+
 MANIFEST_SCHEMA = {
     "$schema": "http://json-schema.org/draft-07/schema#",
     "$id": "locket.schema.json",
@@ -135,6 +174,16 @@ MANIFEST_SCHEMA = {
                                    "description": "{column: allowed values}; include \"\" where empty is allowed."},
                           "pattern": {"type": "object", "additionalProperties": {"type": "string"},
                                       "description": "{column: regex the whole value must match}."}}}},
+        "record_schemas": {
+            "type": "array",
+            "description": "What shape must a structured markdown record keep? A list of {pattern, schema}; "
+                           "a write that breaks a row-local rule is refused, a misplaced or removed entry "
+                           "warns (refused under CLAUDE_AUTONOMOUS). `locket conform --show <file>` renders one.",
+            "items": {"type": "object", "additionalProperties": False, "required": ["pattern", "schema"],
+                      "properties": {
+                          "pattern": {"type": "string", "description": "A glob relative to the store root: "
+                                      "`*` stops at a slash, `**/` spans directories. The first match governs."},
+                          "schema": _RECORD_SCHEMA}}},
         "triggers": {"type": "string",
                      "description": "Which rows file does `locket trigger` read for this store? Store-relative "
                                     "or absolute. Default: triggers.json at the store root."},
@@ -173,6 +222,9 @@ def validate_manifest(root: fsio.StrPath) -> list[str]:
         x = entry.get("extends") if isinstance(entry, dict) else None
         if x is not None and x not in LEDGER_SCHEMAS:
             out.append(f"ledgers[{i}].extends: {x!r} is no built-in; one of {', '.join(LEDGER_SCHEMAS)}")
+    if isinstance(data, dict) and data.get("record_schemas") is not None:
+        import records                      # records imports this module
+        out += records.validate(data["record_schemas"], Path(root).expanduser())
     return out
 
 

@@ -1,10 +1,13 @@
 """Whether a corpus still reads true against itself and the world: index lines against
 their targets (pointers), wikilinks and CSV query pointers (links), path:line citations
-against the code (cites), files past a §5 budget (budget), and ledger rows against their
-schema (ledgers).
+against the code (cites), files past a §5 budget (budget), ledger rows against their
+schema (ledgers), and structured records against theirs (conform).
 """
+import os
 import re
+import sys
 from collections import defaultdict
+from pathlib import Path
 
 import cites
 import claims
@@ -13,7 +16,8 @@ import corpus
 import fsio
 import gate
 import ledger
-from commands import Report, Verb, corpus_verb, report_tool
+import records
+from commands import Report, Verb, corpus_verb, report_tool, take_opt
 
 
 def index_hooks(root):
@@ -398,10 +402,108 @@ def cmd_ledgers(root):
     return Report(out, bad)
 
 
+def _conform_before(snap, files, tier):
+    """`conform --before`: each file against its copy under `snap`, keyed by its path
+    relative to the store declaring its schema; a missing side is empty text."""
+    if not files:
+        root = corpora.corpus_here(os.getcwd())
+        if root is None:
+            print("conform --before needs files, or a working directory inside a store", file=sys.stderr)
+            return 2
+        found = set(records.governed_files(root))
+        for q in (q for q in snap.rglob("*") if q.is_file()):      # a copy whose file is gone
+            for r in corpora.roots_of(root):
+                g = records.schema_for(r / q.relative_to(snap))
+                if g is not None and g.root == r:
+                    found.add(r / q.relative_to(snap))
+        files = sorted(found)
+    bad = 0
+    for f in files:
+        g = records.schema_for(f)
+        if g is None:
+            print(f"{f}  no record schema governs it")
+            continue
+        before, after = fsio.read_or_empty(snap / g.rel), fsio.read_or_empty(Path(f).expanduser())
+        found_ = records.conformance(before, after, g.schema, Path(f).expanduser(), g.root, tier=tier)
+        if found_:
+            print(f"{g.rel}  schema {g.pattern!r}  {len(found_)} finding(s)")
+            for x in found_:
+                print(f"  {x.shown()}")
+        bad += len(found_)
+    print(f"{len(files)} record(s) compared, {bad} finding(s)")
+    return 1 if bad else 0
+
+
+def _conform_whole(files):
+    """`conform <files>`: the state rules over each file as it stands, and its lines
+    off their row shape reported apart as history, judged by nothing."""
+    bad = 0
+    for f in files:
+        p = Path(f).expanduser()
+        g = records.schema_for(p)
+        if g is None:
+            print(f"{f}  no record schema governs it")
+            continue
+        found = records.conformance("", fsio.read_or_empty(p), g.schema, p, g.root,
+                                    legacy=records.is_legacy(g.schema, p, g.root))
+        state = [x for x in found if x.cls in (records.STATE, records.NEST)]
+        history = [x for x in found if x.cls not in (records.STATE, records.NEST)]
+        print(f"{g.rel}  schema {g.pattern!r}  {len(state)} state finding(s)"
+              + ("  (legacy: state rules skipped)" if records.is_legacy(g.schema, p, g.root) else ""))
+        for x in state:
+            print(f"  {x.shown()}")
+        if history:
+            print(f"  history, {len(history)} line(s) off shape (already in the file; a write is judged only "
+                  f"on the lines it changes):")
+            for x in history:
+                print(f"    {x.shown()}")
+        bad += len(state)
+    return 1 if bad else 0
+
+
+def _conform(rest):
+    try:
+        show, rest = take_opt(rest, "--show")
+        before, rest = take_opt(rest, "--before")
+        tier, rest = take_opt(rest, "--tier")
+    except ValueError as e:
+        print(f"conform: {e}", file=sys.stderr)
+        return 2
+    if show is not None:
+        g = records.schema_for(Path(show).expanduser())
+        if g is None:
+            print(f"{show}: no record schema governs it (a manifest's `record_schemas`)", file=sys.stderr)
+            return 1
+        print(records.show(g, show))
+        return 0
+    if before is not None:
+        snap = Path(before).expanduser()
+        if not snap.is_dir():
+            print(f"conform: --before {before} is no directory", file=sys.stderr)
+            return 2
+        return _conform_before(snap, [Path(f).expanduser().absolute() for f in rest], tier)
+    if not rest:
+        print("conform needs files, --show <file> or --before <dir>; `locket conform -h` explains",
+              file=sys.stderr)
+        return 2
+    return _conform_whole(rest)
+
+
 SEE = "scan"
 VERBS = (
     Verb("ledgers", "[corpus]", "schema-governed CSV rows off their schema, and declared CSVs past 5 MB",
          "locket ledgers notes", run=corpus_verb(lambda r, rest: cmd_ledgers(r))),
+    Verb("conform", "<file ...> | --show <file> | --before <dir> [file ...] [--tier <name>]",
+         "structured records against their manifest schema (`record_schemas`): with --before, each "
+         "file's change since its copy under <dir>; alone, each file's state, its older lines apart",
+         "locket conform --show ops/infra.md    the schema governing a file, readably\n"
+         "locket conform ops/*.md               required headings, frontmatter and nest, as the files stand\n"
+         "locket conform --before snap ops/a.md each file against snap/<its store-relative path>; a\n"
+         "                                      missing side is empty, so a created or deleted file counts\n"
+         "locket conform --before snap          every governed file, and every copy in snap\n"
+         "locket conform --before snap --tier ledger-fold\n"
+         "                                      the change as that cycle's, for a section's fold exemption",
+         run=_conform),
     Verb("budget", "[corpus]", "files past a byte, history-clause or paragraph budget", "locket budget council",
          run=corpus_verb(lambda r, rest: cmd_budget(r)),
          mcp=report_tool("Files past a size, update-clause or paragraph budget.", lambda r, a: cmd_budget(r))),

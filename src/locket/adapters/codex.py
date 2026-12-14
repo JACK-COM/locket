@@ -12,6 +12,7 @@ import corpora
 import gate
 import hosts
 import install
+import records
 import trust
 from adapters import claude_code
 
@@ -71,12 +72,15 @@ def patch_input(patch, cwd):
     when it adds nothing. A patch can touch several files and a hook judges one, so
     the most decidable is judged first: the trust registry or a store's configuration
     (refused outright, so a benign first file cannot carry a manifest past the gate),
-    then a CSV (whose ledger gate may block), then the first file inside a store."""
+    then a CSV (whose ledger gate may block), then a file a record schema governs (whose
+    line shapes may block), then the first file inside a store. An update carries
+    `_patch`: its lines have no position, so a record schema judges their shape alone."""
     files = [f for f in parse_patch(patch) if f[0] != "delete"]
     at = lambda f: gate.absolute_path(f[1], cwd)
     refused = lambda f: gate.is_registry(at(f)) or gate.store_config(at(f)) is not None
     pick = (next((f for f in files if refused(f)), None)
             or next((f for f in files if f[1].lower().endswith(".csv")), None)
+            or next((f for f in files if records.schema_for(at(f)) is not None), None)
             or next((f for f in files if corpora.corpus_for(at(f)) is not None), None)
             or (files[0] if files else None))
     if pick is None:
@@ -84,7 +88,7 @@ def patch_input(patch, cwd):
     op, path, added, removed = pick
     if op == "add":
         return "Write", {"file_path": path, "content": added}
-    return "Edit", {"file_path": path, "old_string": removed, "new_string": added}
+    return "Edit", {"file_path": path, "old_string": removed, "new_string": added, "_patch": True}
 
 
 def native(payload, tool, ti):

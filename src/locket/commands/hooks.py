@@ -101,6 +101,7 @@ def _check_tool(args, session):
         "outside": (f"{p} is not inside a memory store this tool knows, so nothing to check. Call "
                     f"locket_corpora; a folder becomes a store once a person runs  locket trust <folder>."),
         "ledger": "No concerns: every row fits the ledger's schema.",
+        "record": "No concerns: the change fits the record's schema.",
         "csv": (f"No concerns: {p.name} has no ledger schema, and no row it adds restates "
                 f"a claim a registered store already carries."),
         "error": "The check failed inside Locket, so this text is unchecked; `locket doctor` reports the error.",
