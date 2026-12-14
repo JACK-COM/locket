@@ -74,7 +74,8 @@ def patch_input(patch, cwd):
     (refused outright, so a benign first file cannot carry a manifest past the gate),
     then a CSV (whose ledger gate may block), then a file a record schema governs (whose
     line shapes may block), then the first file inside a store. An update carries
-    `_patch`: its lines have no position, so a record schema judges their shape alone."""
+    `_patch`, which the gate strips: its lines have no position, so a record schema judges
+    their shape alone."""
     files = [f for f in parse_patch(patch) if f[0] != "delete"]
     at = lambda f: gate.absolute_path(f[1], cwd)
     refused = lambda f: gate.is_registry(at(f)) or gate.store_config(at(f)) is not None

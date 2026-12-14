@@ -6,11 +6,13 @@ import contextlib
 import io
 import json
 import os
+from unittest import mock
 
 from tests.harness import StoreCase
 
 import adapters
 import gate
+import health
 import manifest
 import records
 from commands import hygiene
@@ -174,7 +176,7 @@ class Records(StoreCase):
                                   "cwd": str(self.store), "tool_input": {"command": patch}})
         assert pay["tool_input"]["file_path"] == str(self.op), "the record is picked before a corpus file"
         d = self.gate(self.op, pay["tool_input"])
-        assert d.blocking and "fits no section's shape" in d.message, d
+        assert d.blocking and "fits no line shape in this schema" in d.message, d
         good = patch.replace("+- [ ] 9 no shape", "+- [ ] 9. Fine | done when: x")
         ti = adapters.normalise({"hook_event_name": "PreToolUse", "tool_name": "apply_patch", "turn_id": "t",
                                  "cwd": str(self.store), "tool_input": {"command": good}})["tool_input"]
@@ -272,6 +274,95 @@ class Records(StoreCase):
         self.op.write_text(op(PHASES).replace("## Blocking\n", ""))
         rc, out = self.run_cli(str(self.op))
         assert rc == 1 and "[state]" in out, out
+
+    # ------------------------------------------------------------ audit follow-ups
+
+    def test_a_nul_in_a_parent_ref_keeps_the_other_verdicts(self):
+        bad = op(PHASES, parent="a\x00b#2")
+        d = self.gate(self.store / "ops" / "n.md", {"content": bad})
+        assert d.blocking and "carries a NUL" in d.message, d
+        assert records.conformance("", bad, OPS["schema"], self.store / "ops" / "n.md", self.store) != []
+        both = bad.replace(PHASES[1], "- [ ] 2. broken")
+        d = self.gate(self.store / "ops" / "n.md", {"content": both})
+        assert d.blocking and "fits no line shape" in d.message, "a NUL parent must not discard the row verdict"
+        with mock.patch.object(records, "nest_rules", side_effect=ValueError("boom")), \
+                mock.patch.object(health, "health_error") as he:
+            d = self.gate(self.store / "ops" / "n.md", {"content": op(PHASES).replace("## Blocking\n", "")})
+        assert d.blocking and "[state]" in d.message and he.called, "a nest stage that raises loses only its own"
+
+    def test_a_symlink_alias_is_judged_as_the_record(self):
+        link = self.store / "link.md"
+        link.symlink_to(self.op)
+        d = self.edit(PHASES[2], PHASES[2] + "\n- [ ] 4. no done-when here", path=link)
+        assert d.blocking and d.checked == "record", d
+
+    def test_legacy_by_relative_path_and_glob(self):
+        old = self.store / "ops" / "old.md"
+        old.write_text("no frontmatter\n")
+        here = os.getcwd()
+        os.chdir(self.store)
+        self.addCleanup(os.chdir, here)
+        rc, out = self.run_cli("ops/old.md")
+        assert rc == 0 and "legacy: state rules skipped" in out, out
+        sch = dict(OPS["schema"], legacy=["*.md"])
+        assert not records.is_legacy(sch, old, self.store), "`*` does not cross a slash"
+        assert records.is_legacy(dict(sch, legacy=["ops/*.md"]), old, self.store)
+        assert not records.is_legacy(dict(sch, legacy=["old.md"]), old, self.store), "no basename fallback"
+
+    def test_positionless_judges_only_what_plainly_belongs(self):
+        g = records.schema_for(self.op)
+        for line in ("A note under the title.", "## Notes", "tags: x", "### Sub"):
+            assert records.positionless(line + "\n", g.schema, g.root) == [], line
+        assert records.positionless("- [ ] 9 no shape\n", g.schema, g.root)
+        assert records.positionless("opened: someday\n", g.schema, g.root)
+        assert records.positionless("- [ ] 9. Go, Load [[nope]] | done when: x\n", g.schema, g.root)
+        lg = records.schema_for(self.log)
+        assert records.positionless("## cycle twelve\n", lg.schema, lg.root)
+        assert records.positionless("### any sub-heading\n", lg.schema, lg.root) == []
+
+    def test_fences_close_only_on_a_bare_run_as_long(self):
+        d = records.Doc("```\n```python\n## Phases\n```\n## Real\n")
+        assert d.level == [0, 0, 0, 0, 2], d.level
+        d = records.Doc("````\n```\n## inside\n````\n## after\n")
+        assert d.level == [0, 0, 0, 0, 2], d.level
+
+    def test_a_heading_unit_pattern_names_its_level(self):
+        sch = {"sections": [{"heading": r"(?:## Cycle|## Week) .+", "entry-unit": "heading", "entries": "top"}]}
+        f = records.check_schema(sch, "x")
+        assert any("must open with its level's `#` run" in x for x in f), f
+
+    def test_load_checks_only_governed_phase_lines_and_skips_plugin_skills(self):
+        assert self.edit(PHASES[2], PHASES[2].replace("software-dev", "plugin:skill")).message is None
+        d = self.edit("next: phase 2", "next: Load [[no-such-skill]] then go")
+        assert not d.blocking, "a Load outside a phase line is not judged"
+
+    def test_a_record_warning_is_re_led_when_the_corpus_refuses(self):
+        notes = {"pattern": "NOTES.md", "schema": {"sections": [
+            {"at": "^## Items$", "line": [r"- .+"], "entries": "bottom"}]}}
+        self.write_manifest(schemas=(OPS, LOG, notes))
+        f = self.store / "NOTES.md"
+        f.write_text("# Notes\n\n## Items\n\n- first item\n")
+        long = "- " + " ".join(f"distinctive{i} propeller hangar quotation" for i in range(20))
+        d = gate.evaluate_write(str(f), {"old_string": "- first item", "new_string": long + "\n- first item"},
+                                payload={"_host": "mcp", "_asked": False})
+        assert d.blocking and records.RECORD_STOP in d.message and "[position]" in d.message, d
+        assert records.RECORD_WARN not in d.message, "a warning worded for a landed write must be re-led"
+
+    def test_a_record_stage_that_raises_lets_the_write_land(self):
+        with mock.patch.object(records, "conformance", side_effect=RuntimeError("x")), \
+                mock.patch.object(health, "health_error") as he:
+            d = self.edit(PHASES[2], PHASES[2] + "\n- [ ] 4. no done-when here")
+        assert not d.blocking and he.called and he.call_args[0][:2] == ("hook", "record"), d
+
+    def test_crlf_is_read_as_lf(self):
+        self.op.write_bytes(op(PHASES).replace("\n", "\r\n").encode())
+        assert self.gate(self.op, {"content": op(PHASES)}).message is None, "line endings alone judge nothing"
+        d = self.gate(self.op, {"content": op(PHASES + ["no shape"]).replace("\n", "\r\n")})
+        assert d.blocking and "fits no line shape" in d.message, d
+
+    def test_a_record_past_the_line_cap_gets_no_verdict(self):
+        with mock.patch.object(records, "MAX_LINES", 5):
+            assert self.edit(PHASES[2], PHASES[2] + "\n- [ ] 4. no done-when here").message is None
 
 
 if __name__ == "__main__":

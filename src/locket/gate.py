@@ -26,6 +26,7 @@ import install
 import ledger
 import manifest
 import paths
+import records
 import shellscan
 import trust
 
@@ -657,7 +658,8 @@ def _csv_decision(path, ti, append):
 def _evaluate(path, tool_input, append, autonomous, payload):
     real = os.path.realpath(absolute_path(path, payload.get("cwd"))) if path else ""
     if real and real != path and (is_registry(real) or store_config(real) is not None
-                                  or corpora.corpus_for(real) is not None):
+                                  or corpora.corpus_for(real) is not None
+                                  or records.schema_for(real) is not None):
         path = real                         # a link or alias is judged as the file it reaches
     if real and in_install(real):
         return Decision(INSTALL_REFUSAL.format(dir=install.HERE), True, "refused")
@@ -669,7 +671,9 @@ def _evaluate(path, tool_input, append, autonomous, payload):
     named = project_name_refusal(real) if real else None   # a link judged where it lands
     if named:
         return Decision(named, True, "refused")
-    ti = {k: v for k, v in tool_input.items() if k != "_append"}
+    # `_append` and `_patch` are the adapters' marks on a normalised write, never tool input
+    patch = bool(tool_input.get("_patch"))
+    ti = {k: v for k, v in tool_input.items() if k not in ("_append", "_patch")}
     if append:
         entry = ti.get("content") if ti.get("content") is not None else ti.get("new_string")
         ti = {"new_string": str(entry or "")}
@@ -678,7 +682,7 @@ def _evaluate(path, tool_input, append, autonomous, payload):
         return _csv_decision(path, ti, append)
     # A record schema is checked before the corpus test, as a CSV's is, and composes with
     # it: `ops/` is no corpus member, and a corpus file such as CHECKPOINTS.md takes both.
-    rec = _record_decision(path, ti, append, autonomous)
+    rec = _record_decision(path, ti, append, autonomous, patch)
     if rec is not None and rec.blocking:
         return rec
     d = _corpus_decision(path, ti, append, autonomous, payload)
@@ -686,20 +690,16 @@ def _evaluate(path, tool_input, append, autonomous, payload):
         return d
     if not d.message:
         return rec
-    lead = rec.message.replace(_RECORD_WARN, _RECORD_STOP, 1) if d.blocking and rec.message else rec.message
+    lead = (rec.message.replace(records.RECORD_WARN, records.RECORD_STOP, 1) if d.blocking and rec.message
+            else rec.message)
     return Decision("\n\n".join(x for x in (lead, d.message) if x), d.blocking, d.checked)
 
 
-_RECORD_WARN = "in ways that warn in a supervised session"
-_RECORD_STOP = "and the write is refused for the reason below"
-
-
-def _record_decision(path, ti, append, autonomous):
+def _record_decision(path, ti, append, autonomous, patch=False):
     """The record-schema branch: None where no schema governs the file or no verdict can
     be reached, else its Decision. Fails open like every stage."""
     try:
-        import records
-        got = records.gate_decision(path, ti, append, autonomous)
+        got = records.gate_decision(path, ti, append, autonomous, patch=patch)
     except Exception as e:  # noqa: BLE001  a guardrail must never break a write; recorded
         health.health_error("hook", "record", e)
         return None

@@ -439,7 +439,7 @@ def _conform_whole(files):
     off their row shape reported apart as history, judged by nothing."""
     bad = 0
     for f in files:
-        p = Path(f).expanduser()
+        p = Path(f).expanduser().absolute()       # legacy and nest read the store-relative path
         g = records.schema_for(p)
         if g is None:
             print(f"{f}  no record schema governs it")

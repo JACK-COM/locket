@@ -151,10 +151,9 @@ MANIFEST
                      the block of the heading `below` finds;
                    legacy [paths], exempt from state and nest rules until
                      converted;
-                   nest {"key", "max-depth"}: the frontmatter key (default
-                     parent) naming `<file>#<phase>`; that phase line must name
-                     the file, one op may claim it, no loop, at most max-depth
-                     (default 8) levels.
+                   nest {"key"}: the frontmatter key (default parent) naming
+                     `<file>#<phase>`; that phase line must name the file, one
+                     op may claim it, no loop, at most 8 levels.
                    A change is judged on the lines it changes, never on the
                    file's history. A row-local rule (a line or heading shape, a
                    frontmatter value, a `Load [[skill]]` naming no skill) and a

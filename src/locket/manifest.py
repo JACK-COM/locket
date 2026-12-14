@@ -98,8 +98,7 @@ _RECORD_SCHEMA = {
                    "until converted; the list only shrinks."},
         "nest": {"type": "object", "additionalProperties": False, "properties": {
             "key": {"type": "string", "description": "The frontmatter key naming the parent, `<file>#<phase>`. "
-                    "Default parent."},
-            "max-depth": {"type": "integer", "description": "Levels a nest may reach. Default 8."}}}}}
+                    "Default parent. A nest reaches at most 8 levels."}}}}}
 
 
 MANIFEST_SCHEMA = {

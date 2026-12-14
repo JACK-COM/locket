@@ -20,10 +20,9 @@ Each finding carries its class, because the classes take different postures:
   required frontmatter keys). Only a finding the change introduces counts, so a file
   already off its schema never locks every later edit; a `legacy` file is exempt.
 - `nest`: an op's place among its siblings (its parent resolves and names it, one op
-  claims it, no loop, at most `max-depth` levels). Warns supervised, refused autonomous.
+  claims it, no loop, at most MAX_DEPTH levels). Warns supervised, refused autonomous.
 """
 import difflib
-import fnmatch
 import re
 from datetime import date
 from functools import lru_cache
@@ -51,7 +50,14 @@ ENTRIES = ("top", "bottom", "any")
 UNITS = ("line", "heading")
 REMOVALS = ("forbidden", "allowed", "in-place")
 TYPES = ("string", "date", "skill-ref", "op-ref")
-MAX_DEPTH = 8
+MAX_DEPTH = 8           # levels a nest may reach; fixed, not configurable
+MAX_LINES = 10_000      # past this either side of a write, the gate gives no verdict: 20k identical
+                        # lines took the matcher 8 s against a 10 s hook budget
+
+# The record branch's two leads. The gate rewrites the warning's into the refusal's when
+# the corpus branch refuses the same write, so both live here, once.
+RECORD_WARN = "in ways that warn in a supervised session"
+RECORD_STOP = "and the write is refused for the reason below"
 
 
 class Finding(NamedTuple):
@@ -172,6 +178,9 @@ def _check_section(s: dict, where: str, out: list[str]) -> None:
         out.append(f"{where}.entry-unit: {unit!r} is not one of {', '.join(UNITS)}")
     if unit == "heading" and not s.get("heading"):
         out.append(f"{where}: an entry-unit of heading needs `heading`, the pattern its entries' headings take")
+    elif unit == "heading" and isinstance(s.get("heading"), str) and not _heading_level(s["heading"]):
+        out.append(f"{where}.heading: {s['heading']!r} must open with its level's `#` run (`## ...`), "
+                   f"which names the entries' heading level")
     if unit == "line" and not s.get("at"):
         out.append(f"{where}: a section of lines needs `at`, the regex of the heading opening it")
     ent = s.get("entries", "any")
@@ -205,9 +214,6 @@ def check_schema(sch: dict, where: str) -> list[str]:
     for i, s in enumerate(sch.get("sections") or []):
         if isinstance(s, dict):
             _check_section(s, f"{where}.sections[{i}]", out)
-    nest = sch.get("nest")
-    if isinstance(nest, dict) and isinstance(nest.get("max-depth"), int) and not 1 <= nest["max-depth"] <= 64:
-        out.append(f"{where}.nest.max-depth: {nest['max-depth']} is outside 1 to 64")
     return out
 
 
@@ -261,13 +267,19 @@ class Doc:
                 self.fm = (1, end)
         self.body = self.fm[1] + 1 if self.fm else 0
         self.level = [0] * len(lines)
-        fence: Optional[str] = None
+        fence: Optional[str] = None         # the opening run of the fence we are inside
         for i in range(self.body, len(lines)):
             f = FENCE.match(lines[i].lstrip())
-            if f:
-                fence = None if fence and f.group(1).startswith(fence) else (fence or f.group(1)[:3])
+            if f and fence is None:
+                fence = f.group(1)
                 continue
-            m = HEADING.match(lines[i]) if fence is None else None
+            if fence is not None:
+                # only a bare run of the same mark, at least as long, closes a fence
+                if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) \
+                        and not lines[i].lstrip()[len(f.group(1)):].strip():
+                    fence = None
+                continue
+            m = HEADING.match(lines[i])
             if m:
                 self.level[i] = len(m.group(1))
 
@@ -373,20 +385,32 @@ def owners(doc: Doc, regs: list[Optional[Region]]) -> list[Optional[int]]:
 
 def diff(a: list[str], b: list[str]) -> tuple[list[int], list[int], list[tuple[int, int]]]:
     """(added after-indices, removed before-indices, rewritten (before, after) pairs). A
-    replaced run pairs line for line as rewrites in place; its surplus is added or removed."""
+    replaced run pairs line for line as rewrites in place; its surplus is added or removed.
+
+    Blank lines are left out of the match: no rule judges one, and a long record's
+    hundreds of identical blanks drove the matcher quadratic (28 s on 40k lines). The
+    common head and tail are trimmed first, being unchanged by definition."""
+    ia = [i for i, ln in enumerate(a) if ln.strip()]
+    ib = [j for j, ln in enumerate(b) if ln.strip()]
+    xa, xb = [a[i] for i in ia], [b[j] for j in ib]
+    p = 0
+    while p < len(xa) and p < len(xb) and xa[p] == xb[p]:
+        p += 1
+    q = 0
+    while q < len(xa) - p and q < len(xb) - p and xa[-1 - q] == xb[-1 - q]:
+        q += 1
     added: list[int] = []
     removed: list[int] = []
     rewritten: list[tuple[int, int]] = []
-    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
-        if tag == "insert":
-            added.extend(range(j1, j2))
-        elif tag == "delete":
-            removed.extend(range(i1, i2))
-        elif tag == "replace":
-            k = min(i2 - i1, j2 - j1)
-            rewritten.extend(zip(range(i1, i1 + k), range(j1, j1 + k), strict=True))
-            removed.extend(range(i1 + k, i2))
-            added.extend(range(j1 + k, j2))
+    sm = difflib.SequenceMatcher(None, xa[p:len(xa) - q], xb[p:len(xb) - q], autojunk=False)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        i1, i2, j1, j2 = i1 + p, i2 + p, j1 + p, j2 + p
+        k = min(i2 - i1, j2 - j1) if tag == "replace" else 0
+        rewritten.extend((ia[i], ib[j]) for i, j in zip(range(i1, i1 + k), range(j1, j1 + k), strict=True))
+        if tag in ("delete", "replace"):
+            removed.extend(ia[i] for i in range(i1 + k, i2))
+        if tag in ("insert", "replace"):
+            added.extend(ib[j] for j in range(j1 + k, j2))
     return added, removed, rewritten
 
 
@@ -408,6 +432,8 @@ def _fits(line: str, level: int, s: dict) -> Optional[str]:
 
 
 def _type_problem(t: str, value: str, store: Path) -> Optional[str]:
+    if "\x00" in value:
+        return "carries a NUL character"
     if t == "string":
         return None if value else "is empty"
     if t == "date":
@@ -430,6 +456,8 @@ def _skill_problem(name: str, store: Path) -> Optional[str]:
     name = name.strip()
     if not name or not re.fullmatch(r"[\w.:-]+", name) or ".." in name:
         return f"{name!r} is not a skill name"
+    if ":" in name:                     # a plugin's skill (`plugin:skill`) lives outside the store
+        return None
     return None if (store / "skills" / name / "SKILL.md").is_file() else \
         f"[[{name}]] names no skill (no skills/{name}/SKILL.md in {store})"
 
@@ -466,7 +494,7 @@ def _row_rules(doc: Doc, own: list[Optional[int]], sections: list[dict], changed
             why = None
         if why:
             out.append(Finding(ROW, j + 1, why))
-        if j >= doc.body:
+        if own[j] is not None and PHASE.fullmatch(line):     # a governed phase line
             for name in LOAD.findall(line):
                 bad = _skill_problem(name, store)
                 if bad:
@@ -535,7 +563,8 @@ def _position_rules(b: Doc, regs: list[Optional[Region]], sections: list[dict], 
     return out
 
 
-def _state_rules(doc: Doc, schema: dict, path: Path, store: Path) -> list[Finding]:
+def _state_rules(doc: Doc, schema: dict, path: Path, store: Path,
+                 docs: Optional[dict[Path, Doc]] = None) -> list[Finding]:
     out = []
     fm = schema.get("frontmatter")
     if isinstance(fm, dict):
@@ -550,7 +579,12 @@ def _state_rules(doc: Doc, schema: dict, path: Path, store: Path) -> list[Findin
             out.append(Finding(STATE, 0, f"required heading /{rx}/ is missing or out of order"))
         else:
             at = h + 1
-    return out + nest_rules(doc, schema, path, store)
+    try:
+        return out + nest_rules(doc, schema, path, store, docs)
+    except Exception as e:  # noqa: BLE001  a nest that cannot be read loses its findings, never the others
+        import health
+        health.health_error("hook", "nest", e)
+        return out
 
 
 def conformance(before: str, after: str, schema: dict, path: fsio.StrPath, store: fsio.StrPath,
@@ -574,50 +608,56 @@ def conformance(before: str, after: str, schema: dict, path: fsio.StrPath, store
     if legacy is None:
         legacy = is_legacy(schema, path, store)
     if not legacy and b.lines:              # a deleted file has no state to judge
-        was = {f.text for f in _state_rules(a, schema, path, store)} if a.lines else set()
-        out += [f for f in _state_rules(b, schema, path, store) if f.text not in was]
+        docs = sibling_docs(schema, path) if isinstance(schema.get("nest"), dict) else {}
+        was = {f.text for f in _state_rules(a, schema, path, store, docs)} if a.lines else set()
+        out += [f for f in _state_rules(b, schema, path, store, docs) if f.text not in was]
     return out
 
 
 def is_legacy(schema: dict, path: Path, store: Path) -> bool:
+    """Whether `legacy` lists the file, each entry a glob over its path relative to the
+    store. A path outside the store is never legacy."""
     try:
-        rel = path.relative_to(store).as_posix()
+        rel = Path(path).absolute().relative_to(Path(store).absolute()).as_posix()
     except ValueError:
-        rel = path.name
-    return any(isinstance(x, str) and (x == rel or fnmatch.fnmatchcase(rel, x)) for x in schema.get("legacy") or [])
+        return False
+    return any(isinstance(x, str) and glob_rx(x).match(rel) for x in schema.get("legacy") or [])
+
+
+CHECKBOX = re.compile(r"- \[[ xX]\] \S")
 
 
 def positionless(added: str, schema: dict, store: fsio.StrPath) -> list[Finding]:
-    """Row-local findings for lines with no position (a Codex patch's `+` lines): a line
-    passes when any section's shape takes it, a required heading or section heading names
-    it, or it is a frontmatter line of a declared key with a valid value."""
+    """Row-local findings for lines with no position (a Codex patch's `+` lines). Only a
+    line that plainly belongs to a section is judged, since where it lands is unknown: a
+    frontmatter line of a declared key (its value), a heading at an entry-unit section's
+    level (that section's pattern), and a checkbox line (some section's line shapes, and a
+    phase line's `Load [[skill]]`). Prose, other headings and other keys pass unjudged."""
     store = Path(store)
     sections = [s for s in schema.get("sections") or [] if isinstance(s, dict)]
     fm: dict = schema["frontmatter"] if isinstance(schema.get("frontmatter"), dict) else {}
     keys = fm.get("keys") or {}
-    heads = [str(x) for x in schema.get("headings") or []] + [str(s["at"]) for s in sections if s.get("at")]
+    entry_heads = [s for s in sections if s.get("entry-unit") == "heading" and s.get("heading")]
+    shaped = [s for s in sections if s.get("line")]
     out = []
     for line in added.split("\n"):
         line = line.rstrip()
-        if not line.strip() or line in ("---", "..."):
-            continue
-        for name in LOAD.findall(line):
-            bad = _skill_problem(name, store)
-            if bad:
-                out.append(Finding(ROW, 0, f"Load {bad}"))
         m = FM_LINE.fullmatch(line)
+        h = HEADING.match(line)
         if m and m.group(1) in keys:
             why = _type_problem(str(keys[m.group(1)]), _unquote(m.group(2)), store)
             if why:
                 out.append(Finding(ROW, 0, f"frontmatter {m.group(1)}: {why}"))
-            continue
-        h = HEADING.match(line)
-        level = len(h.group(1)) if h else 0
-        if level and any(_search(rx, line) for rx in heads):
-            continue
-        if not sections or any(_fits(line, level, s) is None for s in sections):
-            continue
-        out.append(Finding(ROW, 0, f"fits no section's shape in this schema: {fsio.relay(line, 120)}"))
+        elif h:
+            mine = [s for s in entry_heads if _heading_level(str(s["heading"])) == len(h.group(1))]
+            if mine and not any(_full(str(s["heading"]), line) for s in mine):
+                out.append(Finding(ROW, 0, f"an entry heading off its pattern: {fsio.relay(line, 120)}"))
+        elif CHECKBOX.match(line) and shaped:
+            if not any(_full(str(rx), line) for s in shaped for rx in s["line"]):
+                out.append(Finding(ROW, 0, f"fits no line shape in this schema: {fsio.relay(line, 120)}"))
+            elif PHASE.fullmatch(line):
+                out += [Finding(ROW, 0, f"Load {bad}") for bad in
+                        (_skill_problem(n, store) for n in LOAD.findall(line)) if bad]
     return out
 
 
@@ -629,10 +669,10 @@ def _resolve(ref: str, child: Path, store: Path, writing: Optional[Path] = None)
     for c in (child.parent / ref, store / ref):
         try:
             q = c.resolve()
-        except (OSError, RuntimeError):
+            if (q.is_file() or q == writing) and store.resolve() in q.parents:
+                return q
+        except (OSError, RuntimeError, ValueError):     # ValueError: a NUL in the name
             continue
-        if (q.is_file() or q == writing) and store.resolve() in q.parents:
-            return q
     return None
 
 
@@ -652,26 +692,33 @@ def _phase_lines(doc: Doc) -> list[str]:
     return [ln for ln in doc.lines[doc.body:] if PHASE.fullmatch(ln)]
 
 
-def _siblings(path: Path) -> list[Path]:
+def sibling_docs(schema: dict, path: Path) -> dict[Path, Doc]:
+    """The other files beside `path` that this same schema governs, each read once."""
     try:
-        return sorted(q for q in path.parent.glob("*" + path.suffix)
+        sibs = sorted(q.resolve() for q in path.parent.glob("*" + path.suffix)
                       if q.is_file() and q.resolve() != path.resolve())
-    except OSError:
-        return []
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for q in sibs:
+        g = schema_for(q)
+        if g is not None and g.schema == schema:
+            out[q] = Doc(fsio.read_or_empty(q))
+    return out
 
 
-def nest_rules(doc: Doc, schema: dict, path: Path, store: Path) -> list[Finding]:
+def nest_rules(doc: Doc, schema: dict, path: Path, store: Path,
+               docs: Optional[dict[Path, Doc]] = None) -> list[Finding]:
     """An op's place in its nest, read from `doc` for this file and from disk for the
     others: its parent resolves and that phase names it, one op names it, the chain up has
-    no loop and stays within `max-depth`, and every child pointing here is still named."""
+    no loop and stays within MAX_DEPTH, and every child pointing here is still named.
+    `docs` is `sibling_docs`, built once by a caller judging two texts."""
     nest = schema.get("nest")
     if not isinstance(nest, dict):
         return []
     key = str(nest.get("key") or "parent")
-    most: int = nest["max-depth"] if isinstance(nest.get("max-depth"), int) else MAX_DEPTH
     out: list[Finding] = []
-    sibs = _siblings(path)
-    docs = {q: Doc(fsio.read_or_empty(q)) for q in sibs}
+    docs = sibling_docs(schema, path) if docs is None else docs
     ref = doc.front().get(key, ("", 0))[0]
     m = OP_REF.fullmatch(ref) if ref else None
     if m:
@@ -686,7 +733,7 @@ def nest_rules(doc: Doc, schema: dict, path: Path, store: Path) -> list[Finding]
             elif not _names(line, path.name):
                 out.append(Finding(NEST, 0, f"phase {n} of {parent.name} does not name {path.name}; "
                                             f"write the parent's phase line first"))
-        out += _walk(path, ref, key, most, store, docs)
+        out += _walk(path, ref, key, store, docs)
     claims = {q: [ln for ln in _phase_lines(d)] for q, d in docs.items()}
     claim = [q.name for q, lines in claims.items() if any(_names(ln, path.name) for ln in lines)]
     if len(claim) > 1:
@@ -707,7 +754,7 @@ def nest_rules(doc: Doc, schema: dict, path: Path, store: Path) -> list[Finding]
     return out
 
 
-def _walk(path: Path, ref: str, key: str, most: int, store: Path, docs: dict[Path, Doc]) -> list[Finding]:
+def _walk(path: Path, ref: str, key: str, store: Path, docs: dict[Path, Doc]) -> list[Finding]:
     seen, chain, cur, depth = {path.resolve()}, [path.name], path, 0
     while ref:
         m = OP_REF.fullmatch(ref)
@@ -718,8 +765,8 @@ def _walk(path: Path, ref: str, key: str, most: int, store: Path, docs: dict[Pat
         chain.append(nxt.name)
         if nxt in seen:
             return [Finding(NEST, 0, "the nest loops: " + " -> ".join(chain))]
-        if depth > most:
-            return [Finding(NEST, 0, f"the nest is deeper than {most} levels: " + " -> ".join(chain))]
+        if depth > MAX_DEPTH:
+            return [Finding(NEST, 0, f"the nest is deeper than {MAX_DEPTH} levels: " + " -> ".join(chain))]
         seen.add(nxt)
         d = docs.get(nxt) or Doc(fsio.read_or_empty(nxt))
         cur, ref = nxt, d.front().get(key, ("", 0))[0]
@@ -785,7 +832,7 @@ def message(g: Governed, path: fsio.StrPath, findings: list[Finding], blocking: 
     name = Path(path).name
     src = f"{name}, schema {g.pattern!r} in {manifest.MANIFEST} at {g.root}"
     lead = (f"A record write breaks its schema and is refused ({src}):" if blocking else
-            f"A record write is off its schema in ways that warn in a supervised session ({src}):")
+            f"A record write is off its schema {RECORD_WARN} ({src}):")
     shown = [f.shown() for f in findings[:12]] + ([f"... {len(findings) - 12} more"] if len(findings) > 12 else [])
     return (lead + "\n  - " + "\n  - ".join(fsio.relay(s, 300) for s in shown)
             + f"\nRow-local and state rules refuse in every session; position, removal and nest rules warn "
@@ -793,9 +840,11 @@ def message(g: Governed, path: fsio.StrPath, findings: list[Finding], blocking: 
               f"Edit a record with the edit tools: a shell write to it is seen by no check.")
 
 
-def gate_decision(path: str, ti: dict, append: bool, autonomous: bool) -> Optional[tuple[Optional[str], bool]]:
+def gate_decision(path: str, ti: dict, append: bool, autonomous: bool,
+                  patch: bool = False) -> Optional[tuple[Optional[str], bool]]:
     """(message, blocking) for a Write or Edit to a file a record schema governs, or None
-    where none governs it or no verdict can be reached. Reads the file itself."""
+    where none governs it or no verdict can be reached. Reads the file itself. `patch`
+    marks a Codex patch, whose lines have no position."""
     g = schema_for(path)
     if g is None:
         return None
@@ -804,11 +853,11 @@ def gate_decision(path: str, ti: dict, append: bool, autonomous: bool) -> Option
         prior = fsio.read_safe(p) if p.exists() else ""
     except OSError:
         return None                         # unreadable: no before, so no verdict
-    if ti.get("_patch"):                    # a Codex patch: lines with no position
+    if patch:
         findings = positionless(str(ti.get("new_string") or ""), g.schema, g.root)
         return (message(g, path, findings, True), True) if findings else None
     after = _after(prior, ti, append)
-    if after is None:
+    if after is None or max(prior.count("\n"), after.count("\n")) > MAX_LINES:
         return None
     findings = conformance(prior, after, g.schema, p, g.root)
     blocking = blocks(findings, autonomous)
@@ -852,7 +901,7 @@ def show(g: Governed, path: fsio.StrPath) -> str:
     if isinstance(s.get("nest"), dict):
         n = s["nest"]
         out.append(f"nest: `{n.get('key', 'parent')}: <file>#<phase>` names the parent; its phase line names "
-                   f"this file, one op names it, no loop, at most {n.get('max-depth', MAX_DEPTH)} levels")
+                   f"this file, one op names it, no loop, at most {MAX_DEPTH} levels")
     out.append("Line and heading shapes match the whole line; section, heading and anchor locators "
                "match anywhere in a heading. Row-local and state rules refuse a write in every session; "
                "position, removal and nest rules warn in a supervised one and refuse under CLAUDE_AUTONOMOUS.")
