@@ -149,6 +149,10 @@ MANIFEST
                      lets a line be rewritten where it stands. `fold` {"tier",
                      "below"}: that cycle may remove and reorder entries past
                      the block of the heading `below` finds;
+                   deletion {"unless"}: a file deleted whole is judged only
+                     on the nest it leaves (an open parent phase naming it,
+                     a child still pointing at it), never line by line,
+                     unless a line of it matches the `unless` regex;
                    legacy [paths], exempt from state and nest rules until
                      converted;
                    nest {"key"}: the frontmatter key (default parent) naming

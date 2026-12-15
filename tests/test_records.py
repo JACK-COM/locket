@@ -277,6 +277,76 @@ class Records(StoreCase):
         rc, out = self.run_cli(str(self.op))
         assert rc == 1 and "[state]" in out, out
 
+    def test_a_deletion_key_judges_a_finished_op_by_the_nest_it_leaves(self):
+        ops = json.loads(json.dumps(OPS))
+        ops["schema"]["deletion"] = {"unless": r"^- \[ \] "}
+        self.write_manifest(schemas=(ops, LOG))
+        done = [p.replace("- [ ]", "- [x]") for p in PHASES]
+        snap = self.tmp / "snap"
+        (snap / "ops").mkdir(parents=True)
+
+        def gone(name, text):
+            (snap / "ops" / name).write_text(text)
+            return str(self.store / "ops" / name)
+
+        rc, out = self.run_cli("--before", str(snap), gone("done.md", op(done)))
+        assert rc == 0 and "0 finding(s)" in out, "a finished op deleted whole draws nothing: " + out
+        rc, out = self.run_cli("--before", str(snap), gone("open.md", op(PHASES)))
+        assert rc == 1 and "removes a line" in out, "an op with a phase open is judged line by line: " + out
+        emptied = gone("emptied.md", op(done))
+        (self.store / "ops" / "emptied.md").write_text("")
+        rc, out = self.run_cli("--before", str(snap), emptied)
+        assert rc == 1 and "removes a line" in out, "an emptied file is not a deleted one: " + out
+        self.op.write_text(op(["- [ ] 1. Child work | done when: ops/child.md phases all checked"]))
+        rc, out = self.run_cli("--before", str(snap), gone("child.md", op(done, parent="work.md#1")))
+        assert rc == 1 and "[nest]" in out and "phase 1 of work.md is open" in out, out
+        self.op.write_text(op(["- [x] 1. Child work | done when: ops/child.md phases all checked"]))
+        rc, out = self.run_cli("--before", str(snap), str(self.store / "ops" / "child.md"))
+        assert rc == 0, "the parent's phase ticked first, the child goes clean: " + out
+        (self.store / "ops" / "kid.md").write_text(op(done, parent="parent.md#1"))
+        rc, out = self.run_cli("--before", str(snap), gone("parent.md", op(done)))
+        assert rc == 1 and "child kid.md still points at it" in out, out
+        rc, out = self.run_cli("--show", str(self.op))
+        assert "deletion: a file deleted whole is judged on the nest it leaves" in out, out
+        ops["schema"]["deletion"] = {"unless": "- [ "}
+        self.write_manifest(schemas=(ops, LOG))
+        assert any("deletion.unless: regex '- [ ' does not compile" in f
+                   for f in manifest.validate_manifest(self.store)), manifest.validate_manifest(self.store)
+        rc, out = self.run_cli("--before", str(snap), str(self.store / "ops" / "done.md"))
+        assert rc == 1 and "removes a line" in out, "an unless that does not compile judges: " + out
+
+    def test_a_deletion_key_edge_cases(self):
+        ops = json.loads(json.dumps(OPS))
+        ops["schema"]["deletion"] = {"unless": r"^- \[ \] "}
+        self.write_manifest(schemas=(ops, LOG))
+        done = [p.replace("- [ ]", "- [x]") for p in PHASES]
+        snap = self.tmp / "snap"
+        (snap / "ops").mkdir(parents=True)
+        s, sch = self.store, ops["schema"]
+        self.op.write_text(op(["- [ ] 1. Other | done when: ops/other.md phases all checked"]))
+        child = s / "ops" / "child.md"
+        assert records.deleted(op(done, parent="work.md#1"), sch, child, s) == [], \
+            "an open parent phase naming another op is not this one's"
+        self.op.write_text(op(["- [ ] 1. Child | done when: ops/child.md phases all checked"]))
+        for ref in ("work.md#1", "ops/work.md#1"):
+            assert len(records.deleted(op(done, parent=ref), sch, child, s)) == 1, ref
+        self.op.write_text(op(["- [ ] 1. Old | done when: ops/old.md phases all checked"]))
+        assert records.deleted(op(done, parent="work.md#1"), sch, s / "ops" / "old.md", s) == [], \
+            "a legacy file draws no nest finding"
+        with mock.patch.object(records, "is_legacy", return_value=False):
+            assert len(records.deleted(op(done, parent="work.md#1"), sch, s / "ops" / "old.md", s)) == 1
+        with mock.patch.object(health, "health_error") as he:
+            assert records.deleted(op(done, parent="work.md#" + "9" * 5000), sch, child, s) is None and he.called, \
+                "a nest that raises judges the deletion line by line"
+        for unless in ("", 5):
+            assert records.deleted(op(done), {**sch, "deletion": {"unless": unless}}, child, s) is None, unless
+        assert records.deleted(op(PHASES), {**sch, "deletion": {}}, child, s) == [], "no unless: every deletion"
+        link = s / "ops" / "link.md"
+        link.symlink_to(s / "ops" / "nowhere.md")
+        (snap / "ops" / "link.md").write_text(op(done))
+        rc, out = self.run_cli("--before", str(snap), str(link))
+        assert rc == 0, "a broken link is gone: " + out
+
     # ------------------------------------------------------------ audit follow-ups
 
     def test_a_nul_in_a_parent_ref_keeps_the_other_verdicts(self):

@@ -94,6 +94,11 @@ _RECORD_SCHEMA = {
             "required": {**_STR_LIST, "description": "Keys a file must carry."}}},
         "headings": {**_STR_LIST, "description": "Regexes of headings a file must carry, in this order."},
         "sections": {"type": "array", "items": _RECORD_SECTION},
+        "deletion": {"type": "object", "additionalProperties": False,
+                     "description": "Lets a file deleted whole go without its lines judged as removals; "
+                     "only the nest it leaves is judged. Absent, a deletion is judged line by line.",
+                     "properties": {"unless": {"type": "string", "description": "Regex; a line of the "
+                                               "deleted file matching it keeps the deletion judged."}}},
         "legacy": {**_STR_LIST, "description": "Store-relative files exempt from state and nest rules "
                    "until converted; the list only shrinks."},
         "nest": {"type": "object", "additionalProperties": False, "properties": {

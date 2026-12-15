@@ -402,6 +402,19 @@ def cmd_ledgers(root):
     return Report(out, bad)
 
 
+def _gone(p: Path) -> bool:
+    """Whether `p` names no file: not found, a broken link included. Any other stat
+    failure (permission, a file as a parent, a link loop) is not gone, so the file still
+    draws its removals."""
+    try:
+        p.stat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def _conform_before(snap, files, tier):
     """`conform --before`: each file against its copy under `snap`, keyed by its path
     relative to the store declaring its schema; a missing side is empty text."""
@@ -423,8 +436,11 @@ def _conform_before(snap, files, tier):
         if g is None:
             print(f"{f}  no record schema governs it")
             continue
-        before, after = fsio.read_or_empty(snap / g.rel), fsio.read_or_empty(Path(f).expanduser())
-        found_ = records.conformance(before, after, g.schema, Path(f).expanduser(), g.root, tier=tier)
+        p = Path(f).expanduser()
+        before, after = fsio.read_or_empty(snap / g.rel), fsio.read_or_empty(p)
+        found_ = records.deleted(before, g.schema, p, g.root) if before and _gone(p) else None
+        if found_ is None:
+            found_ = records.conformance(before, after, g.schema, p, g.root, tier=tier)
         if found_:
             print(f"{g.rel}  schema {g.pattern!r}  {len(found_)} finding(s)")
             for x in found_:

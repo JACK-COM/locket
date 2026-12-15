@@ -104,6 +104,40 @@ def nest_rules(doc: Doc, schema: dict, path: Path, store: Path,
     return out
 
 
+def _points_at(ref: str, child: Path, store: Path, target: Path) -> bool:
+    """Whether an op-ref's file part names `target`, which need not exist, inside the store."""
+    try:
+        t = target.resolve()
+        return store.resolve() in t.parents and any((c / ref).resolve() == t for c in (child.parent, store))
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def deletion_rules(before: Doc, schema: dict, path: Path, store: Path) -> list[Finding]:
+    """What deleting the op at `path`, whose text was `before`, leaves in its nest: a parent
+    whose phase naming it is still open, and a child still pointing at it. The close order
+    is the child's last phase, then the parent's phase, then deleting the child."""
+    nest = schema.get("nest")
+    if not isinstance(nest, dict):
+        return []
+    key = str(nest.get("key") or "parent")
+    out: list[Finding] = []
+    docs = sibling_docs(schema, path)
+    m = OP_REF.fullmatch(before.front().get(key, ("", 0))[0])
+    if m:
+        parent, n = _resolve(m.group(1), path, store), int(m.group(2))
+        line = phase_line(docs.get(parent) or Doc(fsio.read_or_empty(parent)), n) if parent else None
+        pm = PHASE.fullmatch(line) if line else None
+        if parent and pm and pm.group(1) == " " and _names(pm.group(0), path.name):
+            out.append(Finding(NEST, 0, f"deleted while phase {n} of {parent.name} is open; "
+                                        f"tick the parent's phase first"))
+    for q, d in docs.items():
+        cm = OP_REF.fullmatch(d.front().get(key, ("", 0))[0])
+        if cm and _points_at(cm.group(1), q, store, path):
+            out.append(Finding(NEST, 0, f"deleted, but child {q.name} still points at it; close the child first"))
+    return out
+
+
 def _walk(path: Path, ref: str, key: str, store: Path, docs: dict[Path, Doc]) -> list[Finding]:
     seen, chain, cur, depth = {path.resolve()}, [path.name], path, 0
     while ref:

@@ -528,6 +528,34 @@ def conformance(before: str, after: str, schema: dict, path: fsio.StrPath, store
     return out
 
 
+def deleted(before: str, schema: dict, path: Path, store: Path) -> Optional[list[Finding]]:
+    """The findings for a file that is gone, where the schema's `deletion` lets it go
+    without its lines judged as removals: only the nest it leaves behind, none for a legacy
+    file. None where the deletion is judged line by line as usual: the schema has no
+    `deletion` key, a line of `before` matches its `unless` (an op with a phase still open),
+    the `unless` is not a regex that compiles, or the nest cannot be read."""
+    d = schema.get("deletion")
+    if not isinstance(d, dict):
+        return None
+    doc = Doc(before)
+    if "unless" in d:
+        try:
+            pat = re.compile(d["unless"])
+        except (re.error, TypeError):
+            return None
+        if any(pat.search(ln[:fsio.MAX_SCAN]) for ln in doc.lines):
+            return None
+    if is_legacy(schema, path, store):
+        return []
+    import records_nest                     # it reads this module's Doc, so it is imported late
+    try:
+        return records_nest.deletion_rules(doc, schema, path, store)
+    except Exception as e:  # noqa: BLE001  a nest that cannot be read judges the deletion line by line
+        import health
+        health.health_error("hook", "nest", e)
+        return None
+
+
 def is_legacy(schema: dict, path: Path, store: Path) -> bool:
     """Whether `legacy` lists the file, each entry a glob over its path relative to the
     store. A path outside the store is never legacy."""
@@ -700,6 +728,10 @@ def show(g: Governed, path: fsio.StrPath) -> str:
                        f"/{sec['fold'].get('below')}/")
     if s.get("legacy"):
         out.append("legacy (exempt from state and nest rules until converted): " + ", ".join(s["legacy"]))
+    if isinstance(s.get("deletion"), dict):
+        out.append("deletion: a file deleted whole is judged on the nest it leaves, never line by line"
+                   + (f", unless a line of it matches /{s['deletion']['unless']}/"
+                      if "unless" in s["deletion"] else ""))
     if isinstance(s.get("nest"), dict):
         n = s["nest"]
         out.append(f"nest: `{n.get('key', 'parent')}: <file>#<phase>` names the parent; its phase line names "

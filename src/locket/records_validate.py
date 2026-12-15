@@ -64,6 +64,8 @@ def check_schema(sch: dict, where: str) -> list[str]:
     for i, s in enumerate(sch.get("sections") or []):
         if isinstance(s, dict):
             _check_section(s, f"{where}.sections[{i}]", out)
+    if isinstance(sch.get("deletion"), dict):
+        _rx_ok(sch["deletion"].get("unless"), f"{where}.deletion.unless", out)
     return out
 
 
