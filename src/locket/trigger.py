@@ -3,27 +3,27 @@
 Every other Locket mode answers a question someone asked: `audit` compares claims someone
 wrote, `find` ranks a store someone queried. None reaches the agent that never searched,
 because each runs only after the decision to look. A row here reaches that agent: when a
-tool call or a prompt matches it, the row's question is put in front of the agent before
-the call runs, and a `block` row refuses the call until its escape hatch is used.
+tool call or a prompt matches it, the agent sees the row's question before the call runs.
+A `block` row refuses the call until its escape hatch is used.
 
 Rows live in a store's `triggers.json`, or the file its manifest names under `triggers`.
-The host's own store (Claude Code's `~/.claude`, Codex's `~/.codex`, Hermes's `~/.hermes`) fires everywhere;
-any other store fires when the working directory is inside it. `locket trigger check`
+The host's own store (Claude Code's `~/.claude`, Codex's `~/.codex`, Hermes's `~/.hermes`)
+fires everywhere; any other store fires when you work inside it. `locket trigger check`
 lints every such file, and `locket trigger schema` prints every row key with what it does.
 
 A row names Claude Code's tools, and Hermes's are mapped onto them (`terminal` is `Bash`,
-`write_file` and `patch` are `Write` and `Edit`, `read_file` is `Read`); a Hermes tool
+`write_file` and `patch` are `Write` and `Edit`, and `read_file` is `Read`). A Hermes tool
 with no Claude Code twin is matched by its own name. Hermes has no way to add advice to a
-tool call, so there a row that does not block refuses the call once instead: the agent
-reads the question, and the same call repeated passes. A prompt row answers `pre_llm_call`
-and reaches the model with the message it matched. Codex speaks Claude Code's payload, and
-its file edits are patches, which are read as the Write or Edit they amount to; a row may
-also name `apply_patch` itself.
+tool call, so there a row that does not block refuses the call once instead. The agent
+reads the question, and the same call passes when repeated. A prompt row answers
+`pre_llm_call` and reaches the model with the message it matched. Codex speaks Claude
+Code's payload, and its file edits are patches, which are read as the Write or Edit they
+amount to. A row may also name `apply_patch` itself.
 
 A rows file's cheapness is its failure mode: a nudge the agent has learned to skim is no
-nudge. So a file holds at most `cap` rows (default 12) and the hook names any beyond it
-instead of running them; a row needs `tools` AND `content`, so none fires on a tool name
-alone; and a row should point at the file owning its fact (`owner`), never restate it.
+nudge. So a file holds at most `cap` rows (default 12), and the hook names any beyond it
+instead of running them. A row needs `tools` and `content`, so none fires on a tool name
+alone. A row should also point at the file owning its fact (`owner`), never restate it.
 Nothing detects a row that has stopped firing; read the file against what has bitten since.
 """
 import json

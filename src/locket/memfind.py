@@ -621,10 +621,10 @@ def index_backend(root):
 
 USAGE = """memfind: which files in a memory corpus already hold this idea?
 
-Ranks by SEMANTIC similarity, so unlike `memscan audit` it catches a paraphrase
-that shares no wording. Run it BEFORE writing a durable fact, never as a second
-opinion after a grep: a grep returning nothing is not evidence the corpus is
-silent on a subject.
+It ranks by semantic similarity, so unlike `memscan audit` it catches a
+paraphrase that shares no wording. Run it before you write a durable fact,
+never as a second opinion after a grep: a grep returning nothing is not
+evidence the corpus is silent on a subject.
 
 USAGE
   locket find "<statement>" [corpus] [-n N]
@@ -632,24 +632,24 @@ USAGE
   locket index [corpus]
   locket embedder                             which embedder answers here, if any
 
-  (`memfind.py "<statement>"`, `--siblings`, `--index` and `--embedder`
-  by path do the same; `locket` is the front for both scripts.)
+  (Running `memfind.py "<statement>"`, `--siblings`, `--index`, and
+  `--embedder` by path does the same; `locket` is the front for both scripts.)
 
   The corpus argument is optional and takes a shorthand (council, hermes)
   or registered name, any substring of a Claude Code project slug (myapp),
-  a literal path, or `all` for every corpus on the machine in turn. Omit it to
-  use the corpus the current directory sits inside, else the one belonging to
-  it. Default -n is 5 for a statement, 30 for --siblings. What counts as a
-  corpus, and `locket init <dir>`, which makes any folder of markdown one
-  that every mode can find, are in `locket --help`.
+  a literal path, or `all` for every corpus on the machine in turn. Omit it
+  to use the corpus the current directory sits inside, else the one
+  belonging to it. Default -n is 5 for a statement, 30 for --siblings.
+  What counts as a corpus is in `locket --help`; so is `locket init <dir>`,
+  which makes any folder of markdown one that every mode can find.
 
-  `all` is also the cross-corpus question: a statement ranked against every
-  store, one list per store, is how a fact already held in ANOTHER store is
-  found before it is written into this one. Nothing else asks that; each
-  store's write-time gate scores that store alone. Lists are never merged
-  across stores, because two caches may have been built by different
-  embedders and their scores do not compare. `locket across` is the
-  lexical half, over copies already made.
+  `all` also asks the cross-corpus question: it ranks a statement against
+  every store, one list per store. That is how you find a fact already held
+  in another store before you write it into this one. Nothing else asks
+  that; each store's write-time gate scores that store alone. Lists are
+  never merged across stores, because two caches may have been built by
+  different embedders, and their scores do not compare. `locket across` is
+  the lexical half, over copies already made.
 
 EXAMPLES
   locket find "gear is stored as two fields, not one"
@@ -660,38 +660,38 @@ EXAMPLES
   locket index myapp
 
 REFERENCE CSVs
-  A result labelled `<csv path>#<area>` is one ROW of a reference CSV registered
-  under `sources` in `<corpus>/locket.json` (or in the older standalone
-  `reference-sources.json`, still read), not a file. Rows never group, so
-  several from one CSV can share the ranking; query the CSV on that `Area` for
-  the rest. `sources` is a list of {path, text, label}: `text` names the column
-  holding the claim, `label` the column that identifies it in output.
+  A result labelled `<csv path>#<area>` is one row of a reference CSV, not
+  a file. The CSV is registered under `sources` in `<corpus>/locket.json`
+  (or in the older standalone `reference-sources.json`, still read). Rows
+  never group, so several from one CSV can share the ranking; query the CSV
+  on that `Area` for the rest. `sources` is a list of {path, text, label}:
+  `text` names the column holding the claim, `label` the column that
+  identifies it in output.
 
 THE INDEX
-  Lives in `~/.locket/cache/<digest of the store's path>/`, outside the corpus,
-  and rebuilds itself, per changed file, on every query. The manifest is the only
-  thing this tool writes inside a corpus. An index from before 0.12 in
-  `<corpus>/.memfind/` is read by nothing; `locket migrate` names each one.
+  The index lives in `~/.locket/cache/<digest of the store's path>/`, outside
+  the corpus. It rebuilds itself on every query, per changed file. The manifest
+  is the only thing this tool writes inside a corpus. Nothing reads an index
+  from before 0.12 in `<corpus>/.memfind/`; `locket migrate` names each one.
 
 READING THE OUTPUT
   Pass -n 15 on a corpus of a few hundred files. Ranking quality does not decay
-  with size, but the odds of clearing a large field in five rows do.
-  Expect an index file to outrank the true owner; an index restates every fact
-  it points at by design.
-  --siblings answers a different question: do two files already hold ONE subject
-  between them. Read its two columns together. High subject score with a low max
-  claim is one subject written twice, so a merge candidate; low subject with a
-  max near 1.00 is shared boilerplate across unrelated subjects, so delete the
-  boilerplate and leave the files alone.
+  with size, but the odds of clearing a large field in five rows do. Expect an
+  index file to outrank the true owner; an index restates every fact it points
+  at by design. --siblings answers a different question: do two files already
+  hold one subject between them. Read its two columns together. High subject
+  score with a low max claim is one subject written twice, so a merge candidate;
+  a low subject score with a max near 1.00 is shared boilerplate across
+  unrelated subjects, so delete the boilerplate and leave the files alone.
 
 NO VERDICT, BY DESIGN
   A score never gates a write. The distributions for a paraphrase already held
-  and a genuinely novel fact overlap far too much for a threshold to beat no
-  threshold. Read the neighbour list; do not read the number.
+  and a genuinely novel fact overlap far too much for a threshold to beat
+  having none. Read the neighbour list; do not read the number.
 
-Needs ollama 0.36+ serving `embeddinggemma-2:270m`, or onnxruntime and tokenizers in
-the venv the Panoply pieces share. The module docstring carries the design
-rationale."""
+You need ollama 0.36+ serving `embeddinggemma-2:270m`, or onnxruntime and
+tokenizers in the venv the Panoply pieces share. The module docstring carries
+the design rationale."""
 
 
 def main(argv):

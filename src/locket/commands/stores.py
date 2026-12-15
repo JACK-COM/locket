@@ -198,21 +198,21 @@ PATH_ARG = {"path": {"type": "string", "description": "Absolute path of the fold
 
 SEE = "scan"
 VERBS = (
-    Verb("corpora", "", "every store on this machine", None, run=_corpora,
+    Verb("corpora", "", "list every store on this machine", None, run=_corpora,
          mcp=Tool("Every memory store on this machine, with markdown file and "
                   "registered CSV-row counts, the sources every check reads.",
                   # the same counts `audit` reports: a listing that counted markdown
                   # alone read as a half-indexed store
                   lambda a, s: "\n".join(corpora_lines(60)) or "no memory stores found on this machine")),
     Verb("init", "<dir> [--name <label>] [--parent <corpus>] [--ledgers[=<Name>]]",
-         "make a folder of markdown a store; running it again changes nothing",
+         "turn a folder of markdown into a store; running it again changes nothing",
          "locket init ~/notes                   the folder becomes a store, named after it\n"
          "locket init ~/notes --name work       names the store `work`; works on a Claude Code project store too\n"
          "locket init ~/docs --parent notes     ~/docs joins the store `notes`: two folders, one store\n"
          "locket init ~/notes --ledgers         adds RULINGS-notes.csv (decisions), CLAIMS-notes.csv\n"
-         "                                      (facts with sources) and HISTORY-notes-Sessions.csv (one\n"
+         "                                      (facts with sources), and HISTORY-notes-Sessions.csv (one\n"
          "                                      row per session), header only; rows off their columns\n"
-         "                                      are refused as they are written\n"
+         "                                      are refused as you write them\n"
          "locket init ~/notes --ledgers=Work    the same files, named RULINGS-Work.csv and so on",
          run=_init,
          mcp=Tool("Make a folder of markdown a memory store every other tool can find: "
@@ -220,7 +220,7 @@ VERBS = (
                   "run `locket trust <path>` at a terminal before the store acts, and "
                   "the reply names that command for you to pass on. Idempotent.", _init_tool, PATH_ARG)),
     Verb("roles", "[<dir>] [--json]",
-         "each markdown file the store reads, with its role: index, ledger, holding or durable; "
+         "list each markdown file the store reads, with its role: index, ledger, holding, or durable; "
          "a file not listed is not corpus",
          "locket roles                          the store this directory sits in\n"
          "locket roles ~/notes --json           as JSON for another tool, with the joined roots, the files\n"
@@ -231,8 +231,8 @@ VERBS = (
     Verb("schema", "[<dir>]", "write the manifest schema, or check a manifest",
          "locket schema                         write ~/.locket/locket.schema.json for editor hints\n"
          "locket schema ~/notes                 check that store's locket.json against it", run=_schema),
-    Verb("trust", "<dir>", "let a store's locket.json act (trigger rows, ledger schemas, sources); "
-         "asks you to type yes at a terminal, so an agent cannot grant it",
+    Verb("trust", "<dir>", "let a store's locket.json act (trigger rows, ledger schemas, and sources); "
+         "it asks you to type yes at a terminal, so an agent cannot grant it",
          "locket trust ~/Software/myapp", run=_trust),
     Verb("untrust", "<dir>", "withdraw a store's trust; its locket.json stays, inert",
          "locket untrust ~/Software/myapp", run=_withdraw("untrust")),

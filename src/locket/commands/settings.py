@@ -243,7 +243,7 @@ def parser():
                "explains the file and what a model change does to each store's index.")
     sub = p.add_subparsers(dest="section", metavar="<section>")
     e = sub.add_parser(
-        "embedder", formatter_class=fmt, help="the model and server Locket ranks by meaning with",
+        "embedder", formatter_class=fmt, help="change the model and server Locket ranks by meaning with",
         description=_wrap("Change the embedder every Locket process uses. Each option writes one key of "
                     "Locket's own `embed` section, or of the top-level one every piece shares with --global; "
                     "options left out keep their current value. Pass `default` as a value to remove that "
@@ -267,8 +267,8 @@ def parser():
                "  locket configure embedder --model default --dry-run")
     e.add_argument("--model", metavar="NAME",
                    help="the ollama embedding model to rank with, as `ollama list` names it "
-                        f"(default {_embed.SHIPPED['model']}). It must already be pulled: the change is "
-                        "refused when ollama answers without it, or when the model is not an embedding "
+                        f"(default {_embed.SHIPPED['model']}). It must already be pulled: Locket refuses "
+                        "the change when ollama answers without it, or when the model is not an embedding "
                         "model. `default` removes the setting, so a model literally named `default` "
                         "cannot be set here. MEMFIND_MODEL overrides it.")
     e.add_argument("--ollama-host", metavar="URL",
@@ -286,18 +286,18 @@ def parser():
     e.add_argument("--venv", metavar="PATH",
                    help="the virtualenv holding onnxruntime (1.23 or later) and tokenizers for the "
                         "in-process rung; the model downloads into it on first use, about 314 MB. "
-                        "Default ~/.panoply/venv, shared by every Panoply piece. `default` removes the "
-                        "setting. PANOPLY_VENV, then LOCKET_VENV, override it.")
+                        "The default is ~/.panoply/venv, shared by every Panoply piece. `default` "
+                        "removes the setting. PANOPLY_VENV, then LOCKET_VENV, override it.")
     e.add_argument("--global", dest="shared", action="store_true",
                    help="write the top-level settings every Panoply piece shares, instead of Locket's "
-                        "own; a piece that sets the same key itself keeps its own value, and the "
-                        "command names it")
+                        "own; a piece that sets the same key for itself keeps its own value, and the "
+                        "command names the piece")
     e.add_argument("--reset", action="store_true",
                    help="remove every embedder setting from the section being written (Locket's own, "
                         "or the global one with --global) before applying any others given")
     e.add_argument("--index", action="store_true",
                    help="after writing, rebuild every store's index with the new settings (minutes "
-                        "per large store). Without it the change is instant and stores rebuild when "
+                        "per large store). Without it, the change is instant, and stores rebuild when "
                         "`find` or `locket index` next runs them.")
     e.add_argument("--no-check", action="store_true",
                    help="write --model without asking ollama whether it holds that model, for a "
@@ -330,8 +330,8 @@ def _guide(own):
 
 VERBS = (
     Verb("configure", "[embedder [--model NAME] [--ollama-host URL] [--[no-]autostart] [--venv PATH] [--global] [--reset] [--index] [--no-check] [--dry-run] | schema]",
-         "show or change the embedder settings every Locket process reads, Locket's own or (--global) every Panoply piece's, in ~/.panoply/config.json: the model, ollama host, autostart and venv",
-         "locket configure                      each setting, where its value comes from, stores behind\n"
+         "show or change the embedder settings every Locket process reads, in ~/.panoply/config.json: the model, ollama host, autostart, and venv; with --global, write the settings every Panoply piece shares, instead of Locket's own",
+         "locket configure                      each setting, where its value comes from, and the stores behind\n"
          "locket configure embedder --model nomic-embed-text --index\n"
          "                                      switch model and rebuild every index now\n"
          "locket configure embedder -h          every option, explained\n"

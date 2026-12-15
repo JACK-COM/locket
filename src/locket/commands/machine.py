@@ -100,18 +100,18 @@ VERBS = (
          run=_install, guide=_install_guide),
     Verb("uninstall", "[--yes] [--purge] [--dry-run]",
          "remove the command, ~/.locket, every cache, and the shared venv when no other piece uses it; "
-         "with --purge every manifest and the usage ledger, confirmed by a person at a terminal; print what is left",
+         "with --purge also every manifest and the usage ledger, once you confirm at a terminal; print what is left",
          "locket uninstall --dry-run            print what would go, remove nothing\n"
          "locket uninstall                      remove, after asking once\n"
          "locket uninstall --yes                remove without asking\n"
-         "locket uninstall --purge              also every store's locket.json and the usage ledger",
+         "locket uninstall --purge              also remove every store's locket.json and the usage ledger",
          run=_uninstall),
     Verb("status", "", "where the command points and what it can reach", None, run=_status,
          mcp=Tool("Host, interpreter, embedder rung, and whether this session "
                   "has asked the store yet.", _status_tool)),
     Verb("doctor", "[--ack]", "check every install step a machine can check, with the fix for each failure",
          "locket doctor                        check, including live hook runs abandoned or failed open\n"
-         "locket doctor --ack                  check, then mark the hook-health counts shown as seen",
+         "locket doctor --ack                  check, then mark as seen the hook-health counts it showed",
          run=_doctor),
     Verb("mcp", "", "serve the checks over MCP on stdio, for a host without hooks", None, run=_mcp),
     Verb("selftest", "", "check this install end to end on scratch stores", None, run=_selftest),

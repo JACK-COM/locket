@@ -429,7 +429,7 @@ def _files(args):
 
 
 VERBS = (
-    Verb("audit", "[corpus [floor]]", "claim pairs across files that agree: fork risk",
+    Verb("audit", "[corpus [floor]]", "claim pairs that agree across files: fork risk",
          "locket audit                          this directory's store\n"
          "locket audit all                      every store, one after another\n"
          "locket audit notes 0.7                only pairs at least 0.7 alike (default 0.55, 1.0 is identical)",
@@ -450,9 +450,9 @@ VERBS = (
          "locket dupes                          the scratch and inbox files the store names\n"
          "locket dupes council SHORT_TERM.md    one file, named as the store lists it\n"
          "locket dupes notes RULINGS.csv        a registered CSV's closest row pairs, by meaning\n"
-         "locket dupes notes RULINGS.csv -n 50 --json   the same as a worklist with a verdict to fill\n"
-         "locket dupes notes RULINGS.csv --incoming new.csv   each new row against its nearest row\n"
-         "locket dupes notes RULINGS.csv --against rules/x.md rows a whole-loaded file already states",
+         "locket dupes notes RULINGS.csv -n 50 --json   the same, as a worklist with a verdict to fill\n"
+         "locket dupes notes RULINGS.csv --incoming new.csv   each new row against its nearest existing row\n"
+         "locket dupes notes RULINGS.csv --against rules/x.md the rows a whole-loaded file already states",
          # no header under --json, so the worklist redirected to a file parses as JSON
          run=lambda rest: corpus_verb(_dupes, header="--json" not in rest)(rest),
          mcp=report_tool("Claims repeated inside one file (holding spaces by default). A CSV "
@@ -461,7 +461,7 @@ VERBS = (
                          lambda r, a: cmd_dupes(r, files=_files(a)),
                          files={"type": "array", "items": {"type": "string"},
                                 "description": "File names to check instead of the defaults."})),
-    Verb("graduated", "[corpus [floor]]", "scratch-file entries a permanent file already states: ready to clear",
+    Verb("graduated", "[corpus [floor]]", "holding-space entries a durable file already states: ready to retire",
          "locket graduated                      this directory's store\n"
          "locket graduated notes 0.7            only entries at least 0.7 alike (default 0.55)",
          run=corpus_verb(lambda r, rest: cmd_graduated(r, floor_arg(rest, claims.PAIR_FLOOR))),

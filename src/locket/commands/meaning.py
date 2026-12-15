@@ -127,7 +127,7 @@ def cmd_table_dupes(root, pth, text, key, top=30, incoming=None, against=None, a
 
 SEE = "find"
 VERBS = (
-    Verb("find", '"<statement>" [corpus] [-n N]', "files most likely to own the statement, by meaning",
+    Verb("find", '"<statement>" [corpus] [-n N]', "files most likely to hold the statement, by meaning",
          'locket find "a fact to write"          the 5 closest files in this directory\'s store\n'
          'locket find "a fact" council -n 10     the 10 closest in the store `council`\n'
          'locket find "the same fact" all        every store, one list per store',
@@ -139,7 +139,7 @@ VERBS = (
                   {"statement": {"type": "string", "description": "The fact, in one sentence."},
                    "store": STORE_ARG,
                    "top": {"type": "integer", "description": "Rows to return (default 5)."}})),
-    Verb("siblings", "[corpus] [-n N]", "file pairs sharing one subject: candidates to merge",
+    Verb("siblings", "[corpus] [-n N]", "file pairs sharing one subject: merge candidates",
          "locket siblings                       the 30 closest pairs in this directory's store\n"
          "locket siblings notes -n 10           the 10 closest in `notes`",
          run=_script("--siblings"),

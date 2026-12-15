@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""configure: Locket's embedder settings, held in the Panoply's one settings file.
+"""configure: Locket's embedder settings, held in Panoply's one settings file.
 
 The file is ~/.panoply/config.json (PANOPLY_CONFIG names another), shared by every
 Panoply piece. Its top-level `embed` section is the embedder every piece uses, and a
@@ -9,28 +9,28 @@ section named for a piece holds that piece's own overrides:
      "locket": {"embed": {"model": "nomic-embed-text"}}}
 
 `locket configure embedder` writes Locket's own section; `--global` writes the top level,
-which reaches every piece that does not override that key. Every way Locket runs, the
-command line, the Claude Code, Codex and Hermes hooks, the MCP server, reads the file, so
-one change reaches all of them.
+which reaches every piece that does not override that key. The command line,
+the Claude Code hooks, the Codex hooks, the Hermes hooks, and the MCP server all read
+the file. One change reaches all of them.
 
-Each setting resolves in this order, first found wins:
+Each setting resolves in this order; first found wins:
   1. an environment variable (MEMFIND_MODEL, OLLAMA_HOST, MEMFIND_NO_AUTOSTART=1,
-     PANOPLY_VENV or LOCKET_VENV), for one shell or one test;
+     PANOPLY_VENV, or LOCKET_VENV), for one shell or one test;
   2. Locket's own section;
   3. the top level;
   4. the shipped default.
-A variable set in one place and not another is how two processes come to disagree, so
-`locket configure` and `locket doctor` name every variable that is overriding the file.
+Two processes disagree when a variable is set in one place and not another, so
+`locket configure` and `locket doctor` name every variable overriding the file.
 
-An index is built in one embedder's space and tagged with it. After a model change every
-store's index belongs to the old model: `find` and `index` rebuild a store when run, and
-the hooks stay silent for that store until it is rebuilt, because a hook never rebuilds.
-`--index` rebuilds every store as part of the change; without it, run `locket index all`
-when convenient. `locket configure` lists which stores are behind.
+An index is built in one embedder's space and tagged with that embedder. After a model
+change, every store's index belongs to the old model. `find` and `index` rebuild a store
+when run; the hooks stay silent for that store until it is rebuilt, because a hook
+never rebuilds. `--index` rebuilds every store as part of the change; without it, run
+`locket index all` when convenient. `locket configure` lists which stores are behind.
 
-Write the file with `configure`, never by hand while another configure runs: it holds a
-lock, writes atomically and checks the result against the schema (`locket configure
-schema` prints it).
+Write the file with `configure`, never by hand while another configure runs:
+`configure` holds a lock, writes atomically, and checks the result against the schema
+(`locket configure schema` prints it).
 """
 import sys
 from pathlib import Path

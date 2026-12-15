@@ -516,24 +516,24 @@ def _conform(rest):
 
 SEE = "scan"
 VERBS = (
-    Verb("ledgers", "[corpus]", "schema-governed CSV rows off their schema, and declared CSVs past 5 MB",
+    Verb("ledgers", "[corpus]", "schema-governed CSV rows off their schema and declared CSVs past 5 MB",
          "locket ledgers notes", run=corpus_verb(lambda r, rest: cmd_ledgers(r))),
     Verb("conform", "<file ...> | --show <file> | --before <dir> [file ...] [--tier <name>]",
          "structured records against their manifest schema (`record_schemas`): with --before, each "
-         "file's change since its copy under <dir>; alone, each file's state, its older lines apart",
+         "file's change since its copy under <dir>; alone, each file's state, its older lines reported apart",
          "locket conform --show ops/infra.md    the schema governing a file, readably\n"
-         "locket conform ops/*.md               required headings, frontmatter and nest, as the files stand\n"
-         "locket conform --before snap ops/a.md each file against snap/<its store-relative path>; a\n"
-         "                                      missing side is empty, so a created or deleted file counts\n"
-         "locket conform --before snap          every governed file, and every copy in snap\n"
+         "locket conform ops/*.md               required headings, frontmatter, and nest, as the files stand\n"
+         "locket conform --before snap ops/a.md each file against snap/<its store-relative path>;\n"
+         "                                      a missing side is empty, so a created or deleted file counts\n"
+         "locket conform --before snap          every governed file and every copy in snap\n"
          "locket conform --before snap --tier ledger-fold\n"
-         "                                      the change as that cycle's, for a section's fold exemption",
+         "                                      judge it as that cycle's change, for a section's fold exemption",
          run=_conform),
-    Verb("budget", "[corpus]", "files past a byte, history-clause or paragraph budget", "locket budget council",
+    Verb("budget", "[corpus]", "files past a byte, history-clause, or paragraph budget", "locket budget council",
          run=corpus_verb(lambda r, rest: cmd_budget(r)),
          mcp=report_tool("Files past a size, update-clause or paragraph budget.", lambda r, a: cmd_budget(r))),
     Verb("pointers", "[corpus]", "index lines beside the files they point at, missing targets first; "
-         "needs a reader", "locket pointers council", aliases=("hooks",),
+         "needs you to read it", "locket pointers council", aliases=("hooks",),
          run=corpus_verb(lambda r, rest: cmd_pointers(r)),
          mcp=report_tool("Index lines paired with the files they point at, a "
                          "missing target first. Whether the write-time gate is "
@@ -541,7 +541,7 @@ VERBS = (
     Verb("links", "[corpus]", "wikilink targets resolving to no file", "locket links council",
          run=corpus_verb(lambda r, rest: cmd_links(r)),
          mcp=report_tool("Wikilinks that resolve to no file.", lambda r, a: cmd_links(r))),
-    Verb("cites", "[corpus] [path ...]", "path:line citations resolved against the code",
+    Verb("cites", "[corpus] [path ...]", "resolve path:line citations against the code",
          "locket cites myapp                    every citation in `myapp`\n"
          "locket cites myapp models.py          only citations of files whose path contains models.py",
          run=corpus_verb(lambda r, rest: cmd_cites(r, filters=rest or None))),

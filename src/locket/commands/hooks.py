@@ -130,15 +130,15 @@ def _usage(rest):
 
 VERBS = (
     Verb("trigger", "[check [corpus] | schema]",
-         "the tool-boundary hook: when a tool call or prompt matches a row in a store's triggers.json, "
-         "put the row's question to the agent; `check` lints the rows files, `schema` prints their schema",
+         "when a tool call or prompt matches a row in a store's triggers.json, the tool-boundary hook "
+         "asks the agent the row's question; `check` lints those files, `schema` prints the rows' schema",
          "locket trigger check                  the rows that can fire from here\n"
          "locket trigger check council          one store's rows\n"
          "locket trigger schema                 the JSON Schema a triggers.json row follows\n"
          "locket help trigger                   how rows are written and when they fire",
          run=_trigger, guide=_doc_guide("trigger")),
     Verb("usage", "[today | week | month | record] [--by project|model|day] [--json]",
-         "tokens Claude Code and Hermes spent, per source and project, against a typical day; "
+         "reports the tokens Claude Code and Hermes spent, per source and project, against a typical day; "
          "keeps a ledger that outlives the transcripts",
          "locket usage                          the last 7 days, per project\n"
          "locket usage today                    today; `month` is the last 30 days\n"

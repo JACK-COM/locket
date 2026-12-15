@@ -1,26 +1,26 @@
 # Running Locket in another agent host
 
-For anyone running Locket under an agent other than Claude Code, or adding a host to Locket. It answers two questions: which of Locket's protections a given host can give you, and what it takes to get the rest.
+This page is for you if you run Locket under an agent other than Claude Code, or if you are adding a host to Locket. It answers two questions: which of Locket's protections a given host can give you, and what it takes to get the rest.
 
-Locket acts at two moments: when memory should reach the model before it decides, and when the model writes to memory. A host is judged here only on whether it lets Locket in at those moments. Its tools, its coding loop and its model are out of scope.
+Locket acts at two moments: when memory should reach the model before it decides, and when the model writes to memory. This page judges a host only on whether it lets Locket in at those moments. The host's tools, coding loop, and model are out of scope.
 
 ## Turn off the host's own memory
 
-Locket can only audit the memory it sees. A host that keeps a memory of its own (a built-in memory file, skills it writes for itself, instructions it rewrites over time) runs a second store that no gate checks. Facts fork between the two, and the drift that follows has no visible cause.
+Locket can audit only the memory it sees. A host that keeps a memory of its own (a built-in memory file, skills it writes for itself, instructions it rewrites over time) runs a second store that no gate checks. Facts fork between the two, and the drift that follows has no visible cause.
 
-Switch the host's memory off where it can be switched off. Claude Code's auto-memory is a setting. Check a host by running a session that learns a new fact, then listing what changed in the host's home outside your memory directories: any new prose there is a second store.
+Switch the host's memory off where it can be switched off. Claude Code's auto-memory is a setting. Check a host by running a session that learns a new fact, then listing what changed in the host's home folder (`~/.claude` on Claude Code) outside your memory directories: any new prose there is a second store.
 
 A host's bundled skills and instructions compete with your memory in a milder way. When a bundled skill matches the prompt, the model may answer from it and never look in the store.
 
 ## Four levels
 
-Each level names who decides when memory acts. A host reaches the highest level whose every item it provides.
+Each level names who decides when memory acts. A host reaches the highest level for which it provides every item.
 
 ### Pull
 
 The model reaches the store with tools it chooses to call: `locket mcp` for any MCP client, or `locket find` from a shell.
 
-Every MCP client reaches this level, Claude Desktop included (`locket install --desktop`; setup is in [INSTALL-locket.md](../src/locket/INSTALL-locket.md)). The write check is a tool too, `locket_check_before_write`, which the model calls only if its instructions tell it to. Memory acts only when the model thinks to look, so a fact it does not suspect exists stays unread.
+Every MCP client reaches this level, Claude Desktop included (`locket install --desktop`; setup is in [INSTALL-locket.md](../src/locket/INSTALL-locket.md)). The write check is a tool too, `locket_check_before_write`, which the model calls only if its instructions tell it to. Memory acts only when the model thinks to look, so a fact whose existence it does not suspect stays unread.
 
 ### Push
 
@@ -34,9 +34,9 @@ The host puts memory in front of the model at fixed moments, without being asked
 
 A write into memory passes Locket's gate before it lands.
 
-1. **A pre-tool hook that can block.** Before a file write, an edit or a shell command runs, the host hands Locket the tool name and its arguments. It honours a refusal, showing the reason to the model, and passes advice through.
+1. **A pre-tool hook that can block.** Before a file write, an edit, or a shell command runs, the host hands Locket the tool name and its arguments. It honours a refusal, showing the reason to the model, and passes advice through.
 2. **A post-tool hook that can annotate.** After a tool runs, the host appends a command's output to the result the model sees.
-3. **A transcript Locket can read.** The gate refuses a session's first sizeable new memory write until the session has run `locket find`, and it learns that from the transcript. A host whose transcript Locket cannot parse makes this check pass every write, silently. Locket reads Claude Code's and Codex's transcripts; for any other host, a bridge has to write one in Claude Code's format.
+3. **A transcript Locket can read.** The gate refuses a session's first sizeable new memory write until the session has run `locket find`, and it learns that from the transcript. A host whose transcript Locket cannot parse makes this check pass on every write, silently. Locket reads Claude Code's and Codex's transcripts; for any other host, a bridge has to write one in Claude Code's format.
 4. **Session end.** The host runs a command when the session closes, with the transcript path, so `locket usage` can record the session.
 
 ### Curation at compaction
@@ -61,7 +61,7 @@ This level is optional, and no host Locket supports reaches it today. When the c
 Locket's hooks read Claude Code's payloads and answer in its protocol: exit 2 with the reason on stderr refuses, and stdout JSON carrying `hookSpecificOutput.additionalContext` advises. There are two ways to bring a host in.
 
 - **An adapter**, under `src/locket/adapters/`, one row in `hosts.TABLE`. Use it when the host has its own hook configuration. It covers Locket's hooks only.
-- **A bridge**, an extension written in the host's own extension API, which turns the host's events into Claude Code payloads and runs the commands in your `settings.json` unchanged. A bridge carries every hook you register, Locket's and your own, and it can write the transcript and drive curation. Use it when the host has an extension API rich enough for the levels above.
+- **A bridge** is an extension written in the host's own extension API. It turns the host's events into Claude Code payloads and runs the commands in your `settings.json` unchanged, so it carries every hook you register, Locket's and your own. It can also write the transcript and drive curation. Use it when the host has an extension API rich enough for the levels above.
 
 A bridge also has to mirror how Claude Code finds settings, or project-level hooks go missing with no error. The bridge has to:
 
@@ -88,18 +88,18 @@ The last point decides whether the agent behaves like itself. A host's default p
 | Compaction | `session_compact`, then `sendUserMessage(…, { deliverAs: "followUp" })` |
 | Its own memory | none |
 
-pi loads `AGENTS.md` and `CLAUDE.md` from the working directory and its parents, and its MCP tools run through its code mode under their own names. Hooks that match MCP tools by name need checking against that.
+pi loads `AGENTS.md` and `CLAUDE.md` from the working directory and its parents, and its MCP tools run through its code mode under their own names. Check any hook that matches MCP tools by name against that.
 
 ## Checking a host
 
 Run each check in the new host with your own store.
 
 1. **Push.** Start a session and ask what instructions and session-start context it was given. The answer should name your load list, and each instruction file should appear once.
-2. **Scoped rules.** Read a file a path-scoped rule matches, then ask whether the rule is now in context.
-3. **Gated write.** Ask the model to append, word for word, a sentence a memory file already holds. Locket should refuse, and the model should quote the refusal.
+2. **Scoped rules.** Read a file that a path-scoped rule matches, then ask whether the rule is now in context.
+3. **Gated write.** Ask the model to append, word for word, a sentence that a memory file already holds. Locket should refuse, and the model should quote the refusal.
 4. **Transcript.** In a fresh session, ask for a new memory write of a few hundred characters before any search. Locket should refuse until the session has run `locket find`.
 5. **Project hooks.** In a project with its own `.claude/settings.json`, trigger one of its pre-tool hooks.
 
-6. **Instructions in force.** Give the same open-ended task in both hosts, in a project whose records hold a discrepancy, and compare which procedures the agent loads before working and whether it raises the discrepancy before answering.
+6. **Instructions in force.** Give the same open-ended task in both hosts, in a project whose records hold a discrepancy. Compare which procedures the agent loads before working, and whether it raises the discrepancy before answering.
 
 The first five checks show that memory reaches the model and writes are gated. The sixth is the one a host's own system prompt can fail with every file loaded: the same model, with the same files in context, retrieved well in pi and still reasoned less carefully over what it retrieved.

@@ -49,10 +49,10 @@ def _manifest_help() -> int:
 TOPICS = {"scan": _scan_help, "manifest": _manifest_help}
 
 HELP = Verb("help", "find | scan | manifest | trigger | usage | install",
-            "the full help of either script, the manifest keys alone, how trigger rows or usage work, "
+            "print the full help of either script, the manifest keys alone, how trigger rows work, how usage works, "
             "or the agent's install steps",
             "locket help find                      how to read a ranking\n"
-            "locket help scan                      every check, every manifest key, the ledger schemas\n"
+            "locket help scan                      every check, every manifest key, and the ledger schemas\n"
             "locket help manifest                  the manifest keys alone, grouped by the question each answers\n"
             "locket help install                   the install steps written for an agent",
             run=_help)

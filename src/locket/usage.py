@@ -3,23 +3,23 @@
 Claude Code writes every response's token counts into its transcripts and deletes each
 transcript after 30 days; Hermes keeps a running total per session in its state.db and
 prunes sessions after 90. `locket usage record` copies both into one ledger,
-`~/.locket/usage.csv`, one row per day, source, project and model, so a day survives its
-source. Each record folds every whole month that ended more than FOLD_AFTER days ago into one
-row per month, source, project and model, dated `YYYY-MM`, so the ledger grows by month, not
-by day; the report reads daily rows only, and its widest window sits inside that age. It is
-safe to run any number of times: it rewrites only the days its sources still hold, and never replaces a day with a smaller one, which is what a day half-deleted by its
-source looks like. `locket install --hooks` runs it when each Claude Code session ends, and
-the report runs it first, so the ledger stays current without a scheduler.
+`~/.locket/usage.csv`, one row per day, source, project, and model, so a day survives its
+source. Each record folds every whole month that ended more than FOLD_AFTER days ago into
+one row per month, source, project, and model, dated `YYYY-MM`, so the ledger grows by
+month, not by day. The report reads daily rows only, and its widest window sits inside
+that age. It is safe to run any number of times: it rewrites only the days its sources
+still hold, and never replaces a day with a smaller one. A day half-deleted by its source
+looks like a smaller one. `locket install --hooks` runs it when each Claude Code session
+ends, and the report runs it first, so the ledger stays current without a scheduler.
 
-`locket usage` reports the last 7 days (`today`, `month` for 1 or 30) per source, against
+`locket usage` reports the last 7 days (`today` for 1, `month` for 30) per source, against
 the median day of the 28 before, and the projects that spent most. Token kinds are never
-added together: a cache read costs a fraction of a fresh input token and an output token
-several times one, so a single total would rank a cheap day above a dear one. The
-cache-read share is the part of all input served from the cache, the one number a user
-moves by how they work: a long session re-reads its context cheaply, a fresh one pays for
-it again.
+added together: a cache read costs a fraction of a fresh input token, and an output token
+costs several times one. A single total would rank a cheap day above a dear one. The
+cache-read share is the part of all input served from the cache, the one number you move
+by how you work. A long session re-reads its context cheaply; a fresh one pays for it again.
 
-It reports tokens only. A price table would go stale and a subscription is not billed per
+It reports tokens only. A price table would go stale, and a subscription is not billed per
 token; the host's plan limits have no source Locket can verify, and other hosts are not
 read. `--claude DIR` and `--hermes DB` (or LOCKET_USAGE_CLAUDE and LOCKET_USAGE_HERMES)
 point at a source somewhere else; a missing source is skipped with a line saying so.
@@ -401,7 +401,7 @@ def main(argv):
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("period", nargs="?", default="week", choices=[*PERIODS, "record"])
     p.add_argument("--by", choices=("project", "model", "day"), default="project")
-    p.add_argument("--json", action="store_true", help="the summary as JSON")
+    p.add_argument("--json", action="store_true", help="print the summary as JSON")
     p.add_argument("--claude", metavar="DIR", help="Claude Code's projects folder")
     p.add_argument("--hermes", metavar="DB", help="Hermes's state.db")
     p.add_argument("--full", action="store_true", help="record: reread every transcript")
