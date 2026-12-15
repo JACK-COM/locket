@@ -51,6 +51,16 @@ def front_name(txt):
     return m.group(1) if m else None
 
 
+_SPAN = re.compile(r"`[^`]+`")
+
+
+def _prose(txt):
+    """The text outside fenced blocks and code spans, where `[[name]]` is a pointer rather
+    than an example."""
+    doc = records.Doc(txt)
+    return "\n".join(_SPAN.sub(" ", ln) for ln, code in zip(doc.lines, doc.fenced, strict=True) if not code)
+
+
 def dangling(root):
     """{target: [files]} for every wikilink resolving to no file. A target resolves
     by file stem or by the frontmatter `name:`, which is Claude Code's auto-memory
@@ -64,7 +74,7 @@ def dangling(root):
             files.add(name.replace("-", "_"))
     out = defaultdict(list)
     for p, txt in texts.items():
-        for t in claims.LINK.findall(txt):
+        for t in claims.LINK.findall(_prose(txt)):
             if t.replace("-", "_") not in files:
                 out[t].append(p.name)
     return out
@@ -460,8 +470,7 @@ def _conform_whole(files):
         if g is None:
             print(f"{f}  no record schema governs it")
             continue
-        found = records.conformance("", fsio.read_or_empty(p), g.schema, p, g.root,
-                                    legacy=records.is_legacy(g.schema, p, g.root))
+        found = records.conformance("", fsio.read_or_empty(p), g.schema, p, g.root)
         state = [x for x in found if x.cls in (records.STATE, records.NEST)]
         history = [x for x in found if x.cls not in (records.STATE, records.NEST)]
         print(f"{g.rel}  schema {g.pattern!r}  {len(state)} state finding(s)"

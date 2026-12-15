@@ -579,10 +579,14 @@ class Stores(StoreCase):
             (kid / "HISTORY-Kid-Sessions.csv").unlink()
             (par / "feedback_named_one.md").write_text(
                 "---\nname: named-one\ndescription: x\n---\n\nA body line with name: not-this.\n"
-                "Links to [[named-one]] and [[not-this]].\n")
+                "Links to [[named-one]] and [[not-this]].\n"
+                "Write `x` [[beside-a-span]] as `[[in-a-span]]`.\n\n```\n[[in-a-fence]]\n````\n\n"
+                "Then [[after-the-fence]].\n")
             dl = hygiene.dangling(par)
             assert "named-one" not in dl and "not-this" in dl, \
                 "a link resolves by the frontmatter name, never by a `name:` in the body"
+            assert {"beside-a-span", "after-the-fence"} <= set(dl) and "in-a-span" not in dl and "in-a-fence" not in dl, \
+                f"a link written as code is an example, not a pointer: {sorted(dl)}"
             (par / "feedback_named_one.md").unlink()
             assert any("superseded" in " ".join(ts) for _, _, ts in corpus.archived_claims(par).items), \
                 "provenance is read from the joined store's archive too"

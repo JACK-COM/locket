@@ -7,15 +7,15 @@ records' Doc and phase grammar.
 """
 import re
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 import fsio
-from records import MAX_DEPTH, NEST, OP_REF, PHASE, Doc, Finding, schema_for
+from records import MAX_DEPTH, NEST, OP_REF, Doc, Finding, schema_for
 
 
 def _resolve(ref: str, child: Path, store: Path, writing: Optional[Path] = None) -> Optional[Path]:
     """The file an op-ref's file part names, beside `child` or at the store root, inside
-    the store; `writing` counts as existing, being the file about to land."""
+    the store; `writing` counts as existing, being the file about to land or just deleted."""
     for c in (child.parent / ref, store / ref):
         try:
             q = c.resolve()
@@ -30,16 +30,26 @@ def _names(line: str, name: str) -> bool:
     return re.search(r"(?<![\w.-])" + re.escape(name) + r"(?![\w-])", line) is not None
 
 
-def phase_line(doc: Doc, n: int) -> Optional[str]:
-    for ln in doc.lines[doc.body:]:
-        m = PHASE.fullmatch(ln)
-        if m and int(m.group(2)) == n:
-            return ln
-    return None
+def phase_line(doc: Doc, n: int) -> Optional[re.Match]:
+    return next((m for _i, m in doc.phases() if int(m.group(2)) == n), None)
 
 
 def _phase_lines(doc: Doc) -> list[str]:
-    return [ln for ln in doc.lines[doc.body:] if PHASE.fullmatch(ln)]
+    return [m.group(0) for _i, m in doc.phases()]
+
+
+def _parent_phase(parent: Path, n: int, docs: dict[Path, Doc]) -> Optional[re.Match]:
+    return phase_line(docs.get(parent) or Doc(fsio.read_or_empty(parent)), n)
+
+
+def _children(path: Path, key: str, store: Path, docs: dict[Path, Doc],
+              gone: bool = False) -> Iterator[tuple[Path, int]]:
+    """(file, phase) of each sibling whose op-ref points at `path`, which exists unless `gone`."""
+    target = path.resolve()
+    for q, d in docs.items():
+        m = OP_REF.fullmatch(d.front().get(key, ("", 0))[0])
+        if m and _resolve(m.group(1), q, store, writing=target if gone else None) == target:
+            yield q, int(m.group(2))
 
 
 def sibling_docs(schema: dict, path: Path) -> dict[Path, Doc]:
@@ -58,7 +68,7 @@ def sibling_docs(schema: dict, path: Path) -> dict[Path, Doc]:
 
 
 def nest_rules(doc: Doc, schema: dict, path: Path, store: Path,
-               docs: Optional[dict[Path, Doc]] = None) -> list[Finding]:
+               docs: dict[Path, Doc]) -> list[Finding]:
     """An op's place in its nest, read from `doc` for this file and from disk for the
     others: its parent resolves and that phase names it, one op names it, the chain up has
     no loop and stays within MAX_DEPTH, and every child pointing here is still named.
@@ -68,7 +78,6 @@ def nest_rules(doc: Doc, schema: dict, path: Path, store: Path,
         return []
     key = str(nest.get("key") or "parent")
     out: list[Finding] = []
-    docs = sibling_docs(schema, path) if docs is None else docs
     ref = doc.front().get(key, ("", 0))[0]
     m = OP_REF.fullmatch(ref) if ref else None
     if m:
@@ -76,15 +85,14 @@ def nest_rules(doc: Doc, schema: dict, path: Path, store: Path,
         if parent is None:
             out.append(Finding(NEST, 0, f"{key} {ref!r} resolves to no file in the store"))
         else:
-            pdoc = docs.get(parent) or Doc(fsio.read_or_empty(parent))
-            line = phase_line(pdoc, n)
+            line = _parent_phase(parent, n, docs)
             if line is None:
                 out.append(Finding(NEST, 0, f"{key} {parent.name} has no phase {n}"))
-            elif not _names(line, path.name):
+            elif not _names(line.group(0), path.name):
                 out.append(Finding(NEST, 0, f"phase {n} of {parent.name} does not name {path.name}; "
                                             f"write the parent's phase line first"))
         out += _walk(path, ref, key, store, docs)
-    claims = {q: [ln for ln in _phase_lines(d)] for q, d in docs.items()}
+    claims = {q: _phase_lines(d) for q, d in docs.items()}
     claim = [q.name for q, lines in claims.items() if any(_names(ln, path.name) for ln in lines)]
     if len(claim) > 1:
         out.append(Finding(NEST, 0, f"{path.name} is claimed by {len(claim)} ops ({', '.join(claim)}); one may"))
@@ -94,23 +102,12 @@ def nest_rules(doc: Doc, schema: dict, path: Path, store: Path,
             also = [o.name for o, lines in claims.items() if o != q and any(_names(ln, q.name) for ln in lines)]
             if also:
                 out.append(Finding(NEST, 0, f"{q.name} is already claimed by {', '.join(also)}; one op may"))
-    for q, d in docs.items():
-        cm = OP_REF.fullmatch(d.front().get(key, ("", 0))[0])
-        if cm and _resolve(cm.group(1), q, store) == path.resolve():
-            line = phase_line(doc, int(cm.group(2)))
-            if line is None or not _names(line, q.name):
-                out.append(Finding(NEST, 0, f"child {q.name} points at phase {cm.group(2)}, which no longer "
-                                            f"names it; close the child first"))
+    for q, n in _children(path, key, store, docs):
+        line = phase_line(doc, n)
+        if line is None or not _names(line.group(0), q.name):
+            out.append(Finding(NEST, 0, f"child {q.name} points at phase {n}, which no longer "
+                                        f"names it; close the child first"))
     return out
-
-
-def _points_at(ref: str, child: Path, store: Path, target: Path) -> bool:
-    """Whether an op-ref's file part names `target`, which need not exist, inside the store."""
-    try:
-        t = target.resolve()
-        return store.resolve() in t.parents and any((c / ref).resolve() == t for c in (child.parent, store))
-    except (OSError, RuntimeError, ValueError):
-        return False
 
 
 def deletion_rules(before: Doc, schema: dict, path: Path, store: Path) -> list[Finding]:
@@ -126,15 +123,12 @@ def deletion_rules(before: Doc, schema: dict, path: Path, store: Path) -> list[F
     m = OP_REF.fullmatch(before.front().get(key, ("", 0))[0])
     if m:
         parent, n = _resolve(m.group(1), path, store), int(m.group(2))
-        line = phase_line(docs.get(parent) or Doc(fsio.read_or_empty(parent)), n) if parent else None
-        pm = PHASE.fullmatch(line) if line else None
+        pm = _parent_phase(parent, n, docs) if parent else None
         if parent and pm and pm.group(1) == " " and _names(pm.group(0), path.name):
             out.append(Finding(NEST, 0, f"deleted while phase {n} of {parent.name} is open; "
                                         f"tick the parent's phase first"))
-    for q, d in docs.items():
-        cm = OP_REF.fullmatch(d.front().get(key, ("", 0))[0])
-        if cm and _points_at(cm.group(1), q, store, path):
-            out.append(Finding(NEST, 0, f"deleted, but child {q.name} still points at it; close the child first"))
+    out += [Finding(NEST, 0, f"deleted, but child {q.name} still points at it; close the child first")
+            for q, _n in _children(path, key, store, docs, gone=True)]
     return out
 
 

@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 import manifest
-from records import ENTRIES, REMOVALS, TYPES, UNITS, _enum_values, _heading_level
+from records import ENTRIES, NO_MATCH, REMOVALS, TYPES, UNITS, _enum_values, _heading_level, glob_rx
 
 
 def _rx_ok(rx: object, where: str, out: list[str]) -> None:
@@ -64,6 +64,9 @@ def check_schema(sch: dict, where: str) -> list[str]:
     for i, s in enumerate(sch.get("sections") or []):
         if isinstance(s, dict):
             _check_section(s, f"{where}.sections[{i}]", out)
+    for i, g in enumerate(sch.get("legacy") or []):
+        if isinstance(g, str) and glob_rx(g) is NO_MATCH:
+            out.append(f"{where}.legacy[{i}]: {g!r} does not compile, so it matches nothing")
     if isinstance(sch.get("deletion"), dict):
         _rx_ok(sch["deletion"].get("unless"), f"{where}.deletion.unless", out)
     return out
@@ -87,6 +90,9 @@ def validate(entries: object, root: Path) -> list[str]:
             continue
         if not manifest.inside(pat):
             out.append(f"record_schemas[{i}].pattern: {pat!r} leaves the store")
+            continue
+        if glob_rx(pat) is NO_MATCH:
+            out.append(f"record_schemas[{i}].pattern: {pat!r} does not compile, so it governs nothing")
             continue
         try:
             for f in root.glob(pat):

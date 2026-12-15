@@ -106,6 +106,16 @@ class Records(StoreCase):
         (self.store / manifest.MANIFEST).write_text("{not json")
         assert "does not parse" in manifest.validate_manifest(self.store)[0]
 
+    def test_a_glob_that_does_not_compile_governs_nothing_and_is_reported(self):
+        legacy = json.loads(json.dumps(OPS))
+        legacy["schema"]["legacy"] = ["ops/[z-a].md"]
+        self.write_manifest(schemas=({"pattern": "ops/[z-a].md", "schema": {}}, legacy))
+        f = manifest.validate_manifest(self.store)
+        assert any("record_schemas[0].pattern: 'ops/[z-a].md' does not compile" in x for x in f), f
+        assert any("record_schemas[1].schema.legacy[0]: 'ops/[z-a].md' does not compile" in x for x in f), f
+        d = self.edit(PHASES[2], PHASES[2] + "\n- [ ] 4. no done-when here")
+        assert d.blocking and d.checked == "record", f"the schema after the bad pattern still governs: {d}"
+
     # ------------------------------------------------------------ the rule classes
 
     def test_row_local_rules_block_in_both_modes(self):
@@ -121,6 +131,24 @@ class Records(StoreCase):
         assert d.blocking and "'owner' is not in the schema" in d.message, d
         d = self.edit(PHASES[2], PHASES[2].replace("software-dev", "no-such-skill"))
         assert d.blocking and "[[no-such-skill]] names no skill" in d.message, d
+
+    def test_an_append_is_judged_on_the_text_it_adds(self):
+        for text, blocked in (("- [x] B1. Wait | blocks: 2", False), ("- [ ] B1. no blocks here", True)):
+            got = records.gate_decision(str(self.op), {"new_string": text}, append=True, autonomous=False)
+            assert (got is not None and got[1]) is blocked, (text, got)
+
+    def test_a_line_shape_that_does_not_compile_refuses_nothing(self):
+        bad = json.loads(json.dumps(OPS))
+        line = "- [ ] 4. Tag it | done when: tagged"
+        bad["schema"]["sections"][0]["line"] = ["- [x", PHASE_LINE]
+        self.write_manifest(schemas=(bad,))
+        assert not self.edit(PHASES[2], PHASES[2] + "\n" + line).blocking
+        assert self.edit(PHASES[2], PHASES[2] + "\n- [ ] 4. no done-when").blocking, "the good shape still judges"
+        bad["schema"]["sections"][0]["line"] = ["- [x"]
+        assert records.positionless(line, bad["schema"], self.store) == []
+        self.write_manifest(schemas=(bad,))
+        d = self.edit(PHASES[2], PHASES[2] + "\n" + line)
+        assert not d.blocking and "fits no line shape" not in str(d.message), d
 
     def test_position_and_removal_warn_supervised_and_block_autonomous(self):
         top = "- [ ] 4. Jumped the queue | done when: never"
@@ -239,8 +267,17 @@ class Records(StoreCase):
         for n in range(10):
             ph = [f"- [ ] 1. Runs n{n + 1}.md | done when: x"]
             (ops / f"n{n}.md").write_text(op(ph, parent=f"n{n - 1}.md#1" if n else None))
-        f = records_nest.nest_rules(records.Doc((ops / "n9.md").read_text()), OPS["schema"], ops / "n9.md", self.store)
+        f = records_nest.nest_rules(records.Doc((ops / "n9.md").read_text()), OPS["schema"], ops / "n9.md", self.store,
+                                   records_nest.sibling_docs(OPS["schema"], ops / "n9.md"))
         assert any("deeper than 8 levels" in x.text for x in f), f
+
+    def test_a_parent_written_after_its_child_draws_no_nest_finding(self):
+        ops = self.store / "ops"
+        (ops / "kid.md").write_text(op(PHASES, parent="late.md#1"))
+        late = ops / "late.md"
+        doc = records.Doc(op(["- [ ] 1. Not named yet | done when: x"]))
+        docs = records_nest.sibling_docs(OPS["schema"], late)
+        assert records_nest.nest_rules(doc, OPS["schema"], late, self.store, docs) == []
 
     # ------------------------------------------------------------ the CLI
 

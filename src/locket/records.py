@@ -75,11 +75,15 @@ class Finding(NamedTuple):
 
 # ---------------------------------------------------------------- which schema governs a file
 
+NO_MATCH = re.compile(r"(?!)")
+
+
 @lru_cache(maxsize=256)
 def glob_rx(pattern: str) -> re.Pattern:
     """A store-relative glob as a regex over a posix path: `*` and `?` stop at a `/`,
     `**/` spans any number of directories, `[...]` is a class. `Path.glob` reads the
-    same pattern the same way, so the overlap check and the gate agree."""
+    same pattern the same way, so the overlap check and the gate agree. A glob whose class
+    does not compile (`[z-a]`) is NO_MATCH, so it cannot stop the entries after it."""
     out, i = [], 0
     while i < len(pattern):
         if pattern.startswith("**/", i):
@@ -103,7 +107,10 @@ def glob_rx(pattern: str) -> re.Pattern:
         else:
             out.append(re.escape(c))
         i += 1
-    return re.compile("".join(out) + r"\Z")
+    try:
+        return re.compile("".join(out) + r"\Z")
+    except re.error:
+        return NO_MATCH
 
 
 class Governed(NamedTuple):
@@ -164,8 +171,9 @@ def _enum_values(t: str) -> Optional[list[str]]:
 # ---------------------------------------------------------------- reading a record
 
 class Doc:
-    """A record's lines with trailing whitespace dropped, its frontmatter span and its
-    heading levels (0 for a line that is no heading; a fenced block holds none)."""
+    """A record's lines with trailing whitespace dropped, its frontmatter span, which lines
+    a fenced block holds (its marks included) and its heading levels (0 for a line that is
+    no heading; a fenced block holds none)."""
 
     def __init__(self, text: str):
         lines = [ln.rstrip() for ln in text.replace("\r\n", "\n").split("\n")]
@@ -179,9 +187,11 @@ class Doc:
                 self.fm = (1, end)
         self.body = self.fm[1] + 1 if self.fm else 0
         self.level = [0] * len(lines)
+        self.fenced = [False] * len(lines)
         fence: Optional[str] = None         # the opening run of the fence we are inside
         for i in range(self.body, len(lines)):
             f = FENCE.match(lines[i].lstrip())
+            self.fenced[i] = f is not None or fence is not None
             if f and fence is None:
                 fence = f.group(1)
                 continue
@@ -204,6 +214,11 @@ class Doc:
                 if m and m.group(1) not in out:
                     out[m.group(1)] = (_unquote(m.group(2)), i)
         return out
+
+    def phases(self) -> list[tuple[int, re.Match]]:
+        """(line index, PHASE match) of every phase line in the body."""
+        found = ((i, PHASE.fullmatch(self.lines[i])) for i in range(self.body, len(self.lines)))
+        return [(i, m) for i, m in found if m]
 
     def block_end(self, h: int) -> int:
         """The index past heading `h`'s block: the next heading at its level or above."""
@@ -232,6 +247,19 @@ def _full(rx: str, line: str) -> bool:
         return len(line) <= fsio.MAX_SCAN and re.fullmatch(rx, line) is not None
     except re.error:
         return False
+
+
+def _allows(shapes: list, line: str) -> bool:
+    """Whether any of `shapes` matches `line`. One that does not compile is left out, and
+    where none is left nothing is refused, as in a ledger's schema; `locket schema` reports it."""
+    usable = []
+    for rx in map(str, shapes):
+        try:
+            re.compile(rx)
+            usable.append(rx)
+        except re.error:
+            pass
+    return not usable or any(_full(rx, line) for rx in usable)
 
 
 def _heading_level(rx: str) -> int:
@@ -333,12 +361,12 @@ def _fits(line: str, level: int, s: dict) -> Optional[str]:
     unit = s.get("entry-unit", "line")
     if unit == "heading" and level and level == _heading_level(str(s.get("heading", ""))):
         rx = str(s.get("heading"))
-        return None if _full(rx, line) else f"an entry heading off its pattern /{rx}/: {fsio.relay(line, 120)}"
+        return None if _allows([rx], line) else f"an entry heading off its pattern /{rx}/: {fsio.relay(line, 120)}"
     if unit == "line" and level and s.get("heading"):
         rx = str(s["heading"])
-        return None if _full(rx, line) else f"a heading off its pattern /{rx}/: {fsio.relay(line, 120)}"
+        return None if _allows([rx], line) else f"a heading off its pattern /{rx}/: {fsio.relay(line, 120)}"
     shapes = s.get("line") or []
-    if shapes and not any(_full(str(rx), line) for rx in shapes):
+    if not _allows(shapes, line):
         return f"fits no line shape of its section ({' | '.join(f'/{x}/' for x in shapes)}): {fsio.relay(line, 120)}"
     return None
 
@@ -476,7 +504,7 @@ def _position_rules(b: Doc, regs: list[Optional[Region]], sections: list[dict], 
 
 
 def _state_rules(doc: Doc, schema: dict, path: Path, store: Path,
-                 docs: Optional[dict[Path, Doc]] = None) -> list[Finding]:
+                 docs: dict[Path, Doc]) -> list[Finding]:
     out = []
     fm = schema.get("frontmatter")
     if isinstance(fm, dict):
@@ -501,11 +529,11 @@ def _state_rules(doc: Doc, schema: dict, path: Path, store: Path,
 
 
 def conformance(before: str, after: str, schema: dict, path: fsio.StrPath, store: fsio.StrPath,
-                tier: Optional[str] = None, legacy: Optional[bool] = None) -> list[Finding]:
+                tier: Optional[str] = None) -> list[Finding]:
     """Every finding the change from `before` to `after` draws under `schema`, for the
     record at `path` in `store`. `tier` is the cycle that made the change, for a section's
-    fold exemption; None in a session. `legacy` defaults to whether the file is listed in
-    the schema's `legacy`, which exempts it from state and nest rules."""
+    fold exemption; None in a session. A file the schema's `legacy` lists is exempt from
+    state and nest rules."""
     a, b = Doc(before), Doc(after)
     if a.lines == b.lines:
         return []
@@ -518,9 +546,7 @@ def conformance(before: str, after: str, schema: dict, path: fsio.StrPath, store
     out = _row_rules(b, ob, sections, changed, schema, store)
     out += _removal_rules(a, b, oa, ob, sections, removed, rewritten, tier)
     out += _position_rules(b, rb, sections, set(added), tier)
-    if legacy is None:
-        legacy = is_legacy(schema, path, store)
-    if not legacy and b.lines:              # a deleted file has no state to judge
+    if b.lines and not is_legacy(schema, path, store):      # a deleted file has no state to judge
         import records_nest
         docs = records_nest.sibling_docs(schema, path) if isinstance(schema.get("nest"), dict) else {}
         was = {f.text for f in _state_rules(a, schema, path, store, docs)} if a.lines else set()
@@ -592,10 +618,10 @@ def positionless(added: str, schema: dict, store: fsio.StrPath) -> list[Finding]
                 out.append(Finding(ROW, 0, f"frontmatter {m.group(1)}: {why}"))
         elif h:
             mine = [s for s in entry_heads if _heading_level(str(s["heading"])) == len(h.group(1))]
-            if mine and not any(_full(str(s["heading"]), line) for s in mine):
+            if mine and not any(_allows([s["heading"]], line) for s in mine):
                 out.append(Finding(ROW, 0, f"an entry heading off its pattern: {fsio.relay(line, 120)}"))
         elif CHECKBOX.match(line) and shaped:
-            if not any(_full(str(rx), line) for s in shaped for rx in s["line"]):
+            if not any(_allows(s["line"], line) for s in shaped):
                 out.append(Finding(ROW, 0, f"fits no line shape in this schema: {fsio.relay(line, 120)}"))
             elif PHASE.fullmatch(line):
                 out += [Finding(ROW, 0, f"Load {bad}") for bad in
@@ -618,8 +644,7 @@ def tick_message(before: str, after: str, path: fsio.StrPath, store: fsio.StrPat
     if not ticked:
         return None
     last, num = ticked[-1]
-    open_ = [(i, m) for i, m in ((i, PHASE.fullmatch(ln)) for i, ln in enumerate(b.lines) if i >= b.body)
-             if m is not None and m.group(1) == " "]
+    open_ = [(i, m) for i, m in b.phases() if m.group(1) == " "]
     nxt = next(((i, m) for i, m in open_ if i > last), open_[0] if open_ else None)
     name = Path(path).name
     if nxt is None:
@@ -639,8 +664,8 @@ def _after(prior: str, ti: dict, append: bool) -> Optional[str]:
     """The file's text once the write lands, or None where it cannot be known: an Edit
     whose `old_string` is absent, or present more than once without `replace_all`."""
     if append:
-        entry = ti.get("content") if ti.get("content") is not None else ti.get("new_string")
-        return prior.rstrip("\n") + "\n" + str(entry or "") if prior else str(entry or "")
+        entry = str(ti.get("new_string") or "")     # the gate puts an appended entry there
+        return prior.rstrip("\n") + "\n" + entry if prior else entry
     if ti.get("content") is not None:
         return str(ti["content"])
     old, new = str(ti.get("old_string") or ""), str(ti.get("new_string") or "")
@@ -658,6 +683,10 @@ def blocks(findings: list[Finding], autonomous: bool) -> bool:
     return any(f.cls in (ROW, STATE) or (autonomous and f.cls in (PLACE, NEST)) for f in findings)
 
 
+POSTURE = ("Row-local and state rules refuse a write in every session; position, removal and nest rules "
+           "warn in a supervised one and refuse under CLAUDE_AUTONOMOUS.")
+
+
 def message(g: Governed, path: fsio.StrPath, findings: list[Finding], blocking: bool) -> str:
     name = Path(path).name
     src = f"{name}, schema {g.pattern!r} in {manifest.MANIFEST} at {g.root}"
@@ -665,15 +694,15 @@ def message(g: Governed, path: fsio.StrPath, findings: list[Finding], blocking: 
             f"A record write is off its schema {RECORD_WARN} ({src}):")
     shown = [f.shown() for f in findings[:12]] + ([f"... {len(findings) - 12} more"] if len(findings) > 12 else [])
     return (lead + "\n  - " + "\n  - ".join(fsio.relay(s, 300) for s in shown)
-            + f"\nRow-local and state rules refuse in every session; position, removal and nest rules warn "
-              f"here and refuse under CLAUDE_AUTONOMOUS. `locket conform --show {path}` prints the schema. "
+            + f"\n{POSTURE} `locket conform --show {path}` prints the schema. "
               f"Edit a record with the edit tools: a shell write to it is seen by no check.")
 
 
 def gate_decision(path: str, ti: dict, append: bool, autonomous: bool,
                   patch: bool = False) -> Optional[tuple[Optional[str], bool]]:
     """(message, blocking) for a Write or Edit to a file a record schema governs, or None
-    where none governs it or no verdict can be reached. Reads the file itself. `patch`
+    where none governs it or no verdict can be reached. Reads the file itself. `append`
+    adds `ti["new_string"]` at the end, the form the gate gives every host's append. `patch`
     marks a Codex patch, whose lines have no position."""
     g = schema_for(path)
     if g is None:
@@ -737,6 +766,5 @@ def show(g: Governed, path: fsio.StrPath) -> str:
         out.append(f"nest: `{n.get('key', 'parent')}: <file>#<phase>` names the parent; its phase line names "
                    f"this file, one op names it, no loop, at most {MAX_DEPTH} levels")
     out.append("Line and heading shapes match the whole line; section, heading and anchor locators "
-               "match anywhere in a heading. Row-local and state rules refuse a write in every session; "
-               "position, removal and nest rules warn in a supervised one and refuse under CLAUDE_AUTONOMOUS.")
+               "match anywhere in a heading. " + POSTURE)
     return "\n".join(out)
