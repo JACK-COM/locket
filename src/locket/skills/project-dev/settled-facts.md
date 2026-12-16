@@ -22,7 +22,7 @@ A **constraint** is a decision that could have gone otherwise ("the app shows no
 
 1. **About a platform's frameworks, toolchain or store (SwiftUI, StoreKit, Xcode, App Store Connect, Gradle, Play Console), and still true with the project's name deleted?** Home: the store's platform rule for that stack. Verify it, then propose the entry; the store's owner rules. With no such rule, continue.
 2. **Needed by a developer with no agent to build, run or release?** Home: the README, indexed from the conventions file.
-3. **Must it fire under any framing, or before a side effect (signing, a build bump, a release, a deploy, a migration, a cwd trap)?** Home: the project's rules directory (`.claude/rules/` under Claude Code).
+3. **Must it fire under any framing, or before a side effect (signing, a build bump, a release, a deploy, a migration, a cwd trap)?** Home: the project's rules directory.
 4. **A constraint that outlives one task?** Home: a ruling row. Use the store's rulings ledger when it governs more than this project and the store keeps one; otherwise `RULINGS-<Project>.csv`. To apply a store ruling, point at its row; a local row adds only the project's consequence and names the row it extends. A decision about one task's content stays in that task's files.
 5. **A trap in this project's code at more than one site, in a third-party service it calls, in a platform no store rule covers, or in its own external setup (signing identity, store record, OAuth client)?** Home: a row in `CLAIMS-<Project>.csv`, even for a service trap another project could hit. A non-trap is never a claim.
 
