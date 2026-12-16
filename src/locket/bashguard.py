@@ -18,6 +18,7 @@ import gate
 import ledger
 import shellscan
 import shellwrites
+import trustverb
 
 
 _QUOTED = re.compile(r"""(?:echo|printf)\s+(?:-[a-zA-Z]+\s+)*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')""")
@@ -150,22 +151,15 @@ _CONFIG_WORD = re.compile(r"[^\s;&|<>()]*(?:" + "|".join(re.escape(n) for n in g
                           re.IGNORECASE)
 
 
-_TRUST_VERB = re.compile(r"\b(?:locket|memscan(?:\.py)?|locket\.py)\s+(?:trust|untrust|forget)\b")
-
-
-TRUST_REFUSAL = ("Granting or withdrawing a store's trust is a person's act at their own terminal, "
-                 "never through an agent's shell. Tell the user the command to run.")
-
-
 def shell_store_config(command, cwd):
     """(store, name) for the first store configuration file a shell command names,
     read as the shell would resolve it, else None. Naming one is enough: no agent task
     needs to touch a store's configuration from a shell, and whether a command writes a
     file cannot be read off its text, while whether it names one can."""
     for i, m in enumerate(_CONFIG_WORD.finditer(command[:fsio.MAX_SCAN])):
-        if i >= 100:
-            break
         tok = m.group(0)
+        if i >= 100:
+            return "a store", tok           # a hundred decoys never buy the next name a pass
         bases = [""] if tok.startswith(("/", "~", "$HOME", "${HOME}")) else shellwrites.cd_targets(command, cwd, m.start())
         for b in bases:
             path = shellwrites.expand_home(tok) if not b else str(Path(b) / tok)
@@ -178,11 +172,35 @@ def shell_store_config(command, cwd):
 _PATHLIKE = re.compile(r"""[^\s'"<>;&|()]+\.(?:md|csv)\b""")
 
 
+def registry_named(text):
+    """The registry or Panoply settings file `text` names, by full path or by its directory
+    and name wherever they appear (`~/.augur/augur.json`), else None. Its bare name is never
+    enough: `config.json` is in every `tsconfig.json`."""
+    low = text.lower()
+    for p in gate.registry_paths():
+        if str(p).lower() in low or (p.parent.name.lower() in low and p.name.lower() in low):
+            return p
+    return None
+
+
+OVERSIZED_CONFIG_REFUSAL = (
+    "This command is {n} characters, past the {cap} the guard scans, and names {name}, a file that "
+    "configures Locket or a Panoply piece, so it is refused unread. Split it, and write long text with "
+    "Write or Edit.")
+
+
 def oversized_decision(command, cwd):
     """(message, blocking) for a shell command too long to scan. Its parsers are
     linear, but not run past MAX_SCAN, so padding cannot buy a slow hook; and since
     a skipped scan must not read as a clean one, a command naming a store file
-    anywhere is treated as a write to it, never as undecided."""
+    anywhere is treated as a write to it, never as undecided. The refusals no task needs
+    come first and take no escape, or padding would carry the trust verb straight through."""
+    if trustverb.mentions(command):
+        return trustverb.REFUSAL, True
+    low = trustverb.plain(command).lower()
+    name = next((n for n in gate.CONFIG_NAMES if n.lower() in low), None) or registry_named(low)
+    if name:
+        return OVERSIZED_CONFIG_REFUSAL.format(n=len(command), cap=fsio.MAX_SCAN, name=name), True
     if MEMWRITE_ESCAPE in command:
         return None, False
     autonomous = os.environ.get("CLAUDE_AUTONOMOUS") == "1"
@@ -212,7 +230,7 @@ class Shell(NamedTuple):
 
 
 def _trust_verb(sh):
-    return (TRUST_REFUSAL, True) if _TRUST_VERB.search(sh.bare) else None
+    return (trustverb.REFUSAL, True) if trustverb.mentions(shellscan.command_text(sh.command)) else None
 
 
 # The shell refuses a command that NAMES one of these files, reading or not, because what a
@@ -239,12 +257,8 @@ def _store_config(sh):
 def _registry(sh):
     # A shell command naming the registry is refused whether or not it writes: no
     # agent task needs the file, and a write to it would grant trust.
-    b = sh.bare
-    for p in gate.registry_paths():
-        # by full path, or by its directory and name wherever they appear (`~/.augur/augur.json`)
-        if str(p) in b or (p.parent.name in b and p.name in b):
-            return SHELL_REGISTRY_REFUSAL.format(reg=p), True
-    return None
+    p = registry_named(sh.bare)
+    return None if p is None else (SHELL_REGISTRY_REFUSAL.format(reg=p), True)
 
 
 def _ledger_rows(sh):
@@ -265,10 +279,10 @@ RULES = (_trust_verb, _store_config, _registry, _ledger_rows, _corpus_writes)
 
 def decide(command, cwd, autonomous=False):
     """(message, blocking) for one Bash call; (None, False) passes it. A command past
-    MAX_SCAN is read only for the memory paths it names (`oversized_decision`)."""
+    MAX_SCAN goes to `oversized_decision` instead of the rules."""
     if len(command) > fsio.MAX_SCAN:
         return oversized_decision(command, cwd)
-    sh = Shell(command, re.sub(r"""['"\\]""", "", shellscan.command_text(command)), cwd, autonomous)
+    sh = Shell(command, trustverb.plain(shellscan.command_text(command)), cwd, autonomous)
     for rule in RULES:
         d = rule(sh)
         if d is not None:

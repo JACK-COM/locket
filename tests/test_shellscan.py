@@ -16,11 +16,11 @@ from pathlib import Path
 
 import tests.harness  # noqa: F401  (puts the source under test on sys.path)
 
-import bashguard
 import shellwrites
 import pywrites
 import gate
 import shellscan
+import trustverb
 
 BASH = shutil.which("bash")
 CASES = 250
@@ -105,7 +105,7 @@ class TrustVerbHidden(unittest.TestCase):
     """bashguard's name refusal reads `command_text`; no line before the verb may hide it."""
 
     def seen(self, command):
-        return bool(bashguard._TRUST_VERB.search(re.sub(r"""['"\\]""", "", shellscan.command_text(command))))
+        return trustverb.mentions(shellscan.command_text(command))
 
     def test_verb_after_each_shape_is_seen(self):
         for before in ("cat <<<x", "cat <<< x", "cat <<A-B\nx\nA-B", 'echo "a <<b"', "# <<b",
