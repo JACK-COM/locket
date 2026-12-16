@@ -1,4 +1,4 @@
-# Runs the offline selftest on Linux and macOS for every push and pull request.
+# Runs the offline selftest on Linux for every push and pull request.
 # Read-only on purpose: no secrets, no write token, actions pinned by commit, and a
 # checkout that keeps no credentials, so a workflow run can publish nothing. The
 # panoply-lib copy check needs the private sibling repo and stays in the local
@@ -22,15 +22,11 @@ jobs:
   selftest:
     strategy:
       fail-fast: false
-      # One macOS job: GitHub often has no macOS runner free, and a job it never staffs
-      # fails the run. Every release also runs the suite on a Mac before its tag.
       matrix:
-        os: [ubuntu-latest]
         python: ["3.11", "3.14", "3.15"]
-        include:
-          - os: macos-latest
-            python: "3.14"
-    runs-on: ${{ matrix.os }}
+    # No macOS job: GitHub often has no macOS runner free, and a job it never staffs fails
+    # the run. The pre-commit hook runs the same tests on the maintainer's Mac.
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
