@@ -329,7 +329,14 @@ class Records(StoreCase):
         rc, out = self.run_cli("--before", str(snap), gone("done.md", op(done)))
         assert rc == 0 and "0 finding(s)" in out, "a finished op deleted whole draws nothing: " + out
         rc, out = self.run_cli("--before", str(snap), gone("open.md", op(PHASES)))
-        assert rc == 1 and "removes a line" in out, "an op with a phase open is judged line by line: " + out
+        assert rc == 1 and "removes a line" not in out, out
+        held = op(done).replace("## Blocking\n", "## Blocking\n\n- [ ] B1. Ask first | blocks: 1\n- [ ] B2. And this | blocks: 1\n")
+        assert "- [ ] B1." in held
+        rc, out = self.run_cli("--before", str(snap), gone("held.md", held))
+        assert rc == 1 and "1 finding(s)" in out and "removes a line" not in out, out
+        n = held.split("\n").index("- [ ] B1. Ask first | blocks: 1") + 1
+        assert f"line {n}: deleted while it still holds: - [ ] B1. Ask first" in out and "1 more like it" in out, \
+            "the open line is named, never the ticked phases: " + out
         emptied = gone("emptied.md", op(done))
         (self.store / "ops" / "emptied.md").write_text("")
         rc, out = self.run_cli("--before", str(snap), emptied)

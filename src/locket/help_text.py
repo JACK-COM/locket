@@ -152,7 +152,8 @@ MANIFEST
                    deletion {"unless"}: a file deleted whole is judged only
                      on the nest it leaves (an open parent phase naming it,
                      a child still pointing at it), never line by line,
-                     unless a line of it matches the `unless` regex;
+                     unless a line of it matches the `unless` regex: then one
+                     finding quotes the first such line;
                    legacy [paths], exempt from state and nest rules until
                      converted;
                    nest {"key"}: the frontmatter key (default parent) naming

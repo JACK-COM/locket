@@ -448,9 +448,13 @@ def _conform_before(snap, files, tier):
             continue
         p = Path(f).expanduser()
         before, after = fsio.read_or_empty(snap / g.rel), fsio.read_or_empty(p)
-        found_ = records.deleted(before, g.schema, p, g.root) if before and _gone(p) else None
+        gone = bool(before) and _gone(p)
+        found_ = records.deleted(before, g.schema, p, g.root) if gone else None
         if found_ is None:
             found_ = records.conformance(before, after, g.schema, p, g.root, tier=tier)
+            held = records.deletion_held(before, g.schema) if gone and found_ else None
+            if held:
+                found_ = [held]
         if found_:
             print(f"{g.rel}  schema {g.pattern!r}  {len(found_)} finding(s)")
             for x in found_:

@@ -31,7 +31,7 @@ import re
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
-from typing import NamedTuple, Optional
+from typing import Iterator, NamedTuple, Optional
 
 import corpora
 import fsio
@@ -554,6 +554,28 @@ def conformance(before: str, after: str, schema: dict, path: fsio.StrPath, store
     return out
 
 
+def _unless_lines(doc: Doc, schema: dict) -> Iterator[tuple[int, str]]:
+    """Each (1-based line, text) of `doc` that the schema's deletion `unless` matches. Raises
+    where the pattern does not compile."""
+    pat = re.compile(schema["deletion"]["unless"])
+    yield from ((i, ln) for i, ln in enumerate(doc.lines, 1) if pat.search(ln[:fsio.MAX_SCAN]))
+
+
+def deletion_held(before: str, schema: dict) -> Optional[Finding]:
+    """The one finding that says why a file now gone was judged line by line: the first line
+    its deletion `unless` matches, which the line-by-line removals need not name. None where
+    no line matches."""
+    try:
+        held = list(_unless_lines(Doc(before), schema))
+    except (re.error, TypeError, KeyError):
+        return None
+    if not held:
+        return None
+    n, text = held[0]
+    more = f" (and {len(held) - 1} more like it)" if len(held) > 1 else ""
+    return Finding(PLACE, n, f"deleted while it still holds: {fsio.relay(text, 120)}{more}")
+
+
 def deleted(before: str, schema: dict, path: Path, store: Path) -> Optional[list[Finding]]:
     """The findings for a file that is gone, where the schema's `deletion` lets it go
     without its lines judged as removals: only the nest it leaves behind, none for a legacy
@@ -566,10 +588,9 @@ def deleted(before: str, schema: dict, path: Path, store: Path) -> Optional[list
     doc = Doc(before)
     if "unless" in d:
         try:
-            pat = re.compile(d["unless"])
+            if any(_unless_lines(doc, schema)):
+                return None
         except (re.error, TypeError):
-            return None
-        if any(pat.search(ln[:fsio.MAX_SCAN]) for ln in doc.lines):
             return None
     if is_legacy(schema, path, store):
         return []
