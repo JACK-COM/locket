@@ -2,6 +2,8 @@
 name: project-dev
 description: >-
   How does a project session open, plan, work and close so the next cold start can resume? What do I read first in a project folder, how do I classify an IMPL, where does a settled fact go, and how does a new or older-format project enter? Load at the start of any session in a project folder, before drafting an IMPL, before porting a project, and at session close.
+metadata:
+  summary: Sets how a project session opens, plans and closes.
 ---
 
 <!-- Ships with Locket (src/locket/skills/ in its repository): edit it there, never through an installed copy, which the next upgrade replaces. Locket is the one dependency: a skill points at a tool's help rather than restating its schemas. Every store file is optional; see "Missing files" below. -->
