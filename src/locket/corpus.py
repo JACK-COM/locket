@@ -248,8 +248,9 @@ def csv_sources(root: Path) -> list[tuple[Path, str, Optional[str]]]:
     """
     out: list[tuple[Path, str, Optional[str]]] = []
     seen = set()
-    for r in corpora.roots_of(root):
-        for pth, text, label in _own_csv_sources(r):
+    roots = corpora.roots_of(root)
+    for r in roots:
+        for pth, text, label in _own_csv_sources(r, roots):
             key = pth.resolve()               # two stores registering one CSV is one source
             if key not in seen:
                 seen.add(key)
@@ -257,9 +258,23 @@ def csv_sources(root: Path) -> list[tuple[Path, str, Optional[str]]]:
     return out
 
 
-def _own_csv_sources(root: Path) -> list[tuple[Path, str, Optional[str]]]:
-    """The CSVs one physical store's manifest registers. A relative `path`
-    resolves against that store's root."""
+def _placed(pth: Path, roots: list[Path]) -> Path:
+    """A registered CSV's path as the store's walk would spell it, so its key never turns
+    on how the manifest spells it (`sub/../X.csv`, a linked folder). Only the folder is
+    resolved: a CSV that is itself a link keeps its own name, and every read refuses it. One
+    outside every store has no such spelling: it loses its `..` and keeps any linked folder."""
+    real = Path(os.path.realpath(pth.parent)) / pth.name
+    for r in roots:
+        try:
+            return Path(r) / real.relative_to(os.path.realpath(r))
+        except ValueError:
+            continue
+    return real if ".." in pth.parts else pth
+
+
+def _own_csv_sources(root: Path, roots: list[Path]) -> list[tuple[Path, str, Optional[str]]]:
+    """The CSVs one physical store's manifest registers. A relative `path` resolves
+    against that store's root; `roots` are every store it is joined with."""
     entries = trust.read_manifest(root).get("sources")
     if not isinstance(entries, list):
         m = Path(root) / manifest.LEGACY_MANIFEST
@@ -275,6 +290,7 @@ def _own_csv_sources(root: Path) -> list[tuple[Path, str, Optional[str]]]:
             pth = Path(e["path"]).expanduser()
             if not pth.is_absolute():
                 pth = Path(root) / pth
+            pth = _placed(pth, roots)
             if pth.exists() and not corpora.excluded_file(root, pth):
                 out.append((pth, e["text"], e.get("label", "")))
     except (KeyError, TypeError):
@@ -288,8 +304,9 @@ CSV_ERRORS = (OSError, _csv.Error, UnicodeDecodeError)
 
 # How a CSV row is labelled. memfind fingerprints it, so a change here rebuilds every
 # index once; rows reuse their vectors by text, so nothing is re-embedded.
-# 2: `<csv key>#<area>`, the CSV's path in the store. 1 was its bare file name.
-ROW_LABELS = 2
+# 3: `<csv key>#<area>`, the CSV's path in the store however the manifest spells it. 2 kept
+# the manifest's spelling (`sub/../X.csv`); 1 was the bare file name.
+ROW_LABELS = 3
 
 
 def csv_keys(root: Path, sources: Optional[list[tuple[Path, str, Optional[str]]]] = None,

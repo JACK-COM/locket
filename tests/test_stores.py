@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -563,6 +564,11 @@ class Stores(StoreCase):
             assert {"RULES.csv#cost", f"{kid_key}#cost"} <= set(corpus.corpus(par)), sorted(corpus.corpus(par))
             # a joined store's key is no path on disk, so only the exact-key rung finds it
             assert [k for _p, _t, k in corpus.csv_named(par, kid_key)] == [kid_key]
+            for spelt in (kid / ".." / kid.name / "RULES.csv", par / os.path.relpath(kid, par) / "RULES.csv"):
+                (kid / manifest.LEGACY_MANIFEST).write_text(json.dumps(
+                    json.loads(legacy) + [{"path": str(spelt), "text": "Ruling", "label": "Area"}]))
+                corpora.clear_settings(); trust.register(kid)
+                assert sorted(corpus.csv_keys(par).values()) == sorted(["RULES.csv", kid_key]), (spelt, corpus.csv_keys(par))
             (kid / manifest.LEGACY_MANIFEST).write_text(legacy); (kid / "RULES.csv").unlink()
             corpora.clear_settings(); trust.register(kid)
             st = corpora.settings(par)

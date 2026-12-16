@@ -504,6 +504,34 @@ class SameNamedCsvs(StoreCase):
         finally:
             os.chdir(cwd)
 
+    def test_a_csv_has_one_key_however_its_path_is_spelled(self):
+        """A `..`, or a linked folder on the store's side or the CSV's, names the same file,
+        so it takes the same key; a file outside the store keeps its bare name."""
+        store = self.tmp / "spellings"
+        (store / "sub").mkdir(parents=True)
+        (store / "archive").mkdir()
+        for f in (store / "RULINGS.csv", store / "sub" / "RULINGS.csv", store / "archive" / "OLD.csv", self.tmp / "outer.csv"):
+            f.write_text(f'Ruling,Area\n"A ruling filed in {f.parent.name} and in no other table at all.",t\n')
+        link = self.tmp / "spellings-link"
+        link.symlink_to(store)
+
+        def keys(root, *paths):
+            (store / manifest.MANIFEST).write_text(json.dumps({"sources": [
+                {"path": str(p), "text": "Ruling", "label": "Area"} for p in paths]}))
+            corpora.clear_settings()
+            return sorted(corpus.csv_keys(root).values())
+        for root in (store, link):
+            for spelt in ("sub/RULINGS.csv", "sub/../sub/RULINGS.csv", store / "sub" / "RULINGS.csv",
+                          store / "sub" / ".." / "sub" / "RULINGS.csv", link / "sub" / "RULINGS.csv"):
+                assert keys(root, spelt) == ["sub/RULINGS.csv"], (root, spelt, corpus.csv_keys(root))
+        assert keys(store, "sub/../RULINGS.csv", "sub/RULINGS.csv") == ["RULINGS.csv", "sub/RULINGS.csv"]
+        assert [k for _p, _t, k in corpus.csv_named(store, "RULINGS.csv")] == ["RULINGS.csv"]
+        assert keys(store, "../outer.csv") == ["outer.csv"]
+        assert [k for _p, _t, k in corpus.csv_named(store, "outer.csv")] == ["outer.csv"]
+        # a file that is itself a link is still refused by every read, never followed to its target
+        (store / "linked.csv").symlink_to(store / "RULINGS.csv")
+        assert keys(store, "sub/../linked.csv") == ["linked.csv"] and corpus.csv_rows(store) == []
+
     def test_an_outside_csv_with_a_unique_name_keeps_its_bare_name(self):
         store = self.tmp / "solo"
         store.mkdir()
