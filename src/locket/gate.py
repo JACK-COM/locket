@@ -25,6 +25,7 @@ import health
 import install
 import ledger
 import manifest
+import owners
 import paths
 import records
 import shellscan
@@ -291,9 +292,10 @@ def hook_decision(name, tool_input, text, prior, docs, archived=None,
         lines.append(f"  - {fname}   (closest claim {best:.2f})")
         if pair:
             lines.append(f"      existing: {fsio.relay(pair[1], 160)}")
-    lines.append("Rewrite the passage that already owns it rather than leaving a sibling "
-                 "(prime-memory-discipline.md §2c). If this genuinely is a new fact, nothing "
-                 "to do. Provenance is already subtracted: archived text does not reach "
+    lines.append(owners.remedy(root, [r[2] for r in ranked],
+                               "Rewrite the passage that already owns it rather than leaving a sibling "
+                               "(prime-memory-discipline.md §2c)."))
+    lines.append("If this genuinely is a new fact, nothing to do. Provenance is already subtracted: archived text does not reach "
                  "this list, so a match here is a fork rather than a move.")
     return "\n".join(lines), autonomous
 
@@ -607,16 +609,8 @@ def project_name_refusal(path):
 
 INSTALL_REFUSAL = ("This write lands in Locket's installed files ({dir}), which the next upgrade "
                    "replaces, so the edit would be lost. A skill Locket ships is edited in "
-                   "Locket's repository (https://github.com/JACK-COM/locket, src/locket/skills/) "
+                   f"Locket's repository ({owners.REPO}) "
                    "and reaches this install by release.")
-
-
-def in_install(real):
-    """Whether the resolved path `real` lies in this packaged install, a bundled skill
-    reached through a host's symlink among it. Never in a source checkout (pyproject.toml
-    two levels up), which an editable install also enters as packaged."""
-    return (install.PACKAGED and not (install.HERE.parent.parent / "pyproject.toml").exists()
-            and Path(real).is_relative_to(install.HERE))
 
 
 class Decision(NamedTuple):
@@ -661,7 +655,7 @@ def _evaluate(path, tool_input, append, autonomous, payload):
                                   or corpora.corpus_for(real) is not None
                                   or records.schema_for(real) is not None):
         path = real                         # a link or alias is judged as the file it reaches
-    if real and in_install(real):
+    if real and install.in_install(real):
         return Decision(INSTALL_REFUSAL.format(dir=install.HERE), True, "refused")
     if path and is_registry(path):
         return Decision(REGISTRY_REFUSAL.format(reg=paths.PATHS.registry), True, "refused")

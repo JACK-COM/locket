@@ -23,6 +23,9 @@ import manifest
 import paths
 import trust
 
+# The skills this Locket ships. A host uses one by linking to it from its skills folder.
+SKILLS = Path(__file__).resolve().parent / "skills"
+
 
 def resolve(name: str) -> Optional[Path]:
     """A corpus path from a shorthand, a project-slug substring, or a literal path.
@@ -87,6 +90,12 @@ def own_md(root: Path, pattern: str = "*.md", honor_excluded_files: bool = True)
                   if not (honor_excluded_files and corpora.excluded_file(root, p)))
 
 
+def _shipped_skill(d: Path) -> bool:
+    """Whether `d` is a link to one of the skills this Locket ships. The link is what puts
+    the skill in use, so a store holding one reads it as it would read a copy."""
+    return os.path.islink(d) and os.path.dirname(os.path.realpath(d)) == os.path.realpath(SKILLS)
+
+
 def _corpus_dirs(root: Path) -> Iterator[tuple[Path, list[str]]]:
     """Every directory one store's own walk enters: the root, then each member
     directory and everything below it, never descending into a dot-directory,
@@ -105,6 +114,9 @@ def _corpus_dirs(root: Path) -> Iterator[tuple[Path, list[str]]]:
     store's. `init` refuses to nest, but a manifest written by hand can. A
     listed store below this one (a project memory under the council home carries
     no manifest) belongs to itself too, whatever the member list says.
+
+    A linked directory is never entered, or a cloned repository could pull in files from
+    elsewhere on disk; the one exception is a link to a skill Locket ships.
 
     ⚠ An unlistable directory yields nothing and its siblings still walk: a host
     root that is searchable but not listable must not take its members with it,
@@ -149,6 +161,11 @@ def _corpus_dirs(root: Path) -> Iterator[tuple[Path, list[str]]]:
                 continue
             dirnames[:] = sorted(d for d in dirnames if entered(d))
             yield here, sorted(filenames)
+            for d in dirnames:
+                if _shipped_skill(here / d):
+                    for sub, subdirs, names in os.walk(here / d):
+                        subdirs[:] = sorted(n for n in subdirs if entered(n))
+                        yield Path(sub), sorted(names)
 
 
 def has_content(root: Path, csv: bool = True) -> bool:

@@ -324,6 +324,9 @@ HOOK MODES (PreToolUse entry points, JSON on stdin; not for manual use)
               symlink: the next upgrade would replace it. Bundled skills:
               src/locket/skills/, linked into a host's skills folder by hand, e.g.
               ln -s "$(brew --prefix locket)/libexec/skills/project-dev" ~/.claude/skills/
+              A store holding that link reads the skill as it reads a copy, so a
+              fact repeated from it is named; a linked folder that leads anywhere
+              else is not read.
   bashguard   Bash. A heredoc or echo into a schema-governed ledger is read as
               rows and checked as `hook` checks them; a redirect whose rows it
               cannot read warns and names the sweep. Then the same corpora,

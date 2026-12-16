@@ -244,21 +244,24 @@ def source_row_decision(path: fsio.StrPath, tool_input: dict, prior: str, append
     index, own = corpus.claim_index(root), f"{key}#"
     kept = Counter(after) - Counter(added)
     stands = {key: "\n".join(claims.strip(t) for t in kept.elements() if t)}
-    lines = []
+    lines, named = [], []
     for row in added:
         ranked = [r for r in claims.score_against(row, index, hide=lambda k: k.startswith(own), extra=stands)[:3]
                   if r[1] >= claims.FIRE_FLOOR]
         if ranked:
             lines.append(f"  row: {fsio.relay(row, 120)}")
+            named += [r[2] for r in ranked]
             for _c, best, fname, pair in ranked:
                 lines.append(f"    - {fname}   (closest claim {best:.2f})"
                              + (f"\n        existing: {fsio.relay(pair[1], 160)}" if pair else ""))
     if not lines:
         return None, False
+    import owners                           # above this layer: it reads the install
+    advice = owners.remedy(root, named, "One fact, one row: cut the prose copy to a pointer, or fold the row "
+                           "into the one that owns it (prime-memory-discipline.md §2c).")
     return (f"{LEAD_WARNING} {p.name} is a registered source, and a row here may restate a claim "
             f"the store already carries:\n" + "\n".join(lines) +
-            "\nOne fact, one row: cut the prose copy to a pointer, or fold the row into the one "
-            "that owns it (prime-memory-discipline.md §2c). A new fact needs nothing."), False
+            f"\n{advice} A new fact needs nothing."), False
 
 
 # The size past which `ledgers` and `doctor` report a declared CSV. A report, never

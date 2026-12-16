@@ -33,6 +33,14 @@ USAGE_HOOK = "usage hook"
 LOCKET_VERBS = ("trigger", USAGE_HOOK)
 
 
+def in_install(real: "str | Path") -> bool:
+    """Whether the resolved path `real` lies in this packaged install, a bundled skill
+    reached through a host's symlink among it. Never in a source checkout (pyproject.toml
+    two levels up), which an editable install also enters as packaged."""
+    return (PACKAGED and not (HERE.parent.parent / "pyproject.toml").exists()
+            and Path(real).is_relative_to(HERE))
+
+
 def load_memfind():
     import memfind
     return memfind

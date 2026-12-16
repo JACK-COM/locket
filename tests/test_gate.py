@@ -455,9 +455,9 @@ class InstallFiles(unittest.TestCase):
             (tmp / "pyproject.toml").touch()                    # a source checkout: editable
             (pkg / "src").mkdir()
             with mock.patch.object(install, "HERE", pkg / "src"):
-                self.assertFalse(gate.in_install(str(pkg / "src" / "gate.py")))
+                self.assertFalse(install.in_install(str(pkg / "src" / "gate.py")))
         with mock.patch.object(install, "HERE", pkg), mock.patch.object(install, "PACKAGED", False):
-            self.assertFalse(gate.in_install(str(pkg / "skills" / "project-dev" / "SKILL.md")))
+            self.assertFalse(install.in_install(str(pkg / "skills" / "project-dev" / "SKILL.md")))
 
 
 if __name__ == "__main__":
