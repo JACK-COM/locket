@@ -61,7 +61,7 @@ Run any build bump and required convention audit first.
 
 1. Rewrite the summary: status, next priority, open items, pointers.
 2. Write this session's ledger row per `files.md`, dated to the closing event. A ledger off the schema converts now per `porting.md`.
-3. Move each settled fact out of the summary to its home; delete completed items; move any finished working document to `archive/`.
+3. Move each settled fact out of the summary to its home; delete completed items; move any finished working document to `archive/`. Before deleting working files git doesn't track, commit or archive them, or ask; staging is not enough.
 4. Cut every line in BACKLOG and the summary for a defect this session fixed.
 5. Where the project's state or lessons moved, update the store's continuity file and the durable-context record.
 6. Run `locket graduated`, `links` and `across` and act on what they list.
