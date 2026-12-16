@@ -13,13 +13,23 @@ on:
 permissions:
   contents: read
 
+# A newer push makes an unfinished run moot, so it stops and frees its runners.
+concurrency:
+  group: selftest-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   selftest:
     strategy:
       fail-fast: false
+      # One macOS job: GitHub often has no macOS runner free, and a job it never staffs
+      # fails the run. Every release also runs the suite on a Mac before its tag.
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         python: ["3.11", "3.14", "3.15"]
+        include:
+          - os: macos-latest
+            python: "3.14"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
