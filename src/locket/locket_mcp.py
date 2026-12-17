@@ -31,6 +31,7 @@ from typing import Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli
 import fsio
+import trigger
 from commands import Session, Tool
 
 PROTOCOL = "2025-03-26"
@@ -83,8 +84,17 @@ def handle(msg):
                     "error": {"code": -32602, "message": f"unknown tool {name!r}"}}
         try:
             text = fsio.safe(TOOLS[name].call(args, SESSION))   # every tool's reply, store text in it
+            # Nothing here can refuse, so each changed store rides as its own content item
+            # ahead of the reply, which stays whole for a caller parsing its JSON.
+            try:
+                notices = trigger.machine_notices()
+            except Exception:  # noqa: BLE001  the notice is advisory; its failure never costs the answer
+                notices = []
+            head = ([{"type": "text", "text": fsio.safe(
+                "[locket] About stores on this machine, apart from the reply that follows:\n" + "\n".join(notices))}]
+                    if notices else [])
             return {"jsonrpc": "2.0", "id": mid,
-                    "result": {"content": [{"type": "text", "text": text}], "isError": False}}
+                    "result": {"content": head + [{"type": "text", "text": text}], "isError": False}}
         except Exception as e:  # noqa: BLE001  a tool error is a result, not a crash
             return {"jsonrpc": "2.0", "id": mid,
                     "result": {"content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}],

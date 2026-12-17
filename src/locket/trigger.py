@@ -276,12 +276,41 @@ def changed_stores(cwd, host=None, roots=None):
     return out
 
 
-def _changed_message(root, files):
-    """The refusal for a changed store: what changed, where to see it, and the re-trust."""
+def _unpinned_message(h):
+    return (f"[locket] {_show(h)} is trusted by path with no pin, so a change to its configuration "
+            f"acts unseen; a person pins it at a terminal:  locket trust {shlex.quote(str(h))}")
+
+
+def machine_notices():
+    """One line per changed store and unpinned host store on the machine, for a host with no
+    hooks: the MCP server leads every tool result with them, since nothing there can refuse."""
+    out = []
+    homes = list(hosts.homes().values())
+    for r in homes + [r for r in trust.registry() if not any(fsio.same(r, h) for h in homes)]:
+        try:            # one unreadable store costs its own line, never the others'
+            files = trust.changed(r)
+            if files:
+                out.append(_changed_message(r, files, refusing=False))
+            elif trust.unpinned_host(r):
+                out.append(_unpinned_message(r))
+        except Exception:  # noqa: BLE001  advisory; say the store could not be read
+            out.append(_changed_message(r, ["unreadable"], refusing=False))
+    return out
+
+
+def _changed_message(root, files, refusing=True):
+    """A changed store's notice: what changed, where to see it, and the re-trust. A hook
+    refuses work there. A host with no hooks can only report: a changed registered store
+    acts as no store, while a host store is trusted by path, so its edit still acts."""
     root = Path(root)
-    msg = (f"[locket] {_show(root)} changed since a person trusted it ({', '.join(files)}), so every tool "
-           f"but {', '.join(sorted(READS))} is refused until a person re-trusts it at their own terminal:  "
-           f"locket trust {shlex.quote(str(root))}")
+    if refusing:
+        effect = f"every tool but {', '.join(sorted(READS))} is refused"
+    elif any(fsio.same(root, h) for h in hosts.homes().values()):
+        effect = "its edited configuration is still acting, and Locket here cannot refuse anything"
+    else:
+        effect = "it acts as no store, its rules off, and Locket here cannot refuse anything"
+    msg = (f"[locket] {_show(root)} changed since a person trusted it ({', '.join(files)}), so {effect} "
+           f"until a person re-trusts it at their own terminal:  locket trust {shlex.quote(str(root))}")
     if files != ["unreadable"] and any((p / ".git").exists() for p in (root, *root.parents)):
         msg += (f"\n  The person sees the change at a terminal:  git -C {shlex.quote(str(root))} diff -- "
                 f"{' '.join(files)}  (a committed change shows in  git log -p -- <file>)")
@@ -307,9 +336,7 @@ def fire(payload, host=None):
         parts.append(_changed_message(root, files))
         block |= event != "UserPromptSubmit" and not READS.intersection(tools)
     if event == "UserPromptSubmit":
-        parts += [f"[locket] {_show(h)} is trusted by path with no pin, so a change to its configuration "
-                  f"acts unseen; a person pins it at a terminal:  locket trust {shlex.quote(str(h))}"
-                  for h in roots if trust.unpinned_host(h)]
+        parts += [_unpinned_message(h) for h in roots if trust.unpinned_host(h)]
     if not isinstance(tool_input, dict):
         return "\n".join(parts), block
     # a changed store's rows are what no person read, so none of them runs or is relayed

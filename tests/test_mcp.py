@@ -12,6 +12,12 @@ import corpus
 import manifest
 import trust
 
+def _scratch_env(home, registry):
+    """The environment of a server that reads only scratch stores: no live host home or registry."""
+    env = {k: v for k, v in os.environ.items() if k not in ("CODEX_HOME", "HERMES_HOME", "CLAUDE_CONFIG_DIR")}
+    return {**env, "HOME": str(home), "LOCKET_REGISTRY": str(registry)}
+
+
 def _suite():
     import subprocess, tempfile
     scratch = Path(tempfile.mkdtemp())
@@ -20,7 +26,7 @@ def _suite():
     # a scratch registry, so `locket_init` below never touches ~/.locket
     p = subprocess.Popen([sys.executable, str(SRC / "locket_mcp.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE,
-                         env={**os.environ, "LOCKET_REGISTRY": str(scratch / "corpora.json")})
+                         env=_scratch_env(scratch, scratch / "corpora.json"))
 
     def call(msg):
         p.stdin.write((json.dumps(msg) + "\n").encode()); p.stdin.flush()
@@ -159,6 +165,49 @@ class Replies(unittest.TestCase):
                             "params": {"name": "locket_raw", "arguments": {}}})
         text = r["result"]["content"][0]["text"]
         self.assertFalse(any(c in text for c in "\x1b\u202e\r"), repr(text))
+
+
+class ChangedStoreNotice(unittest.TestCase):
+    """A host with no hooks cannot refuse, so a changed store rides as its own content item
+    ahead of every tool reply, naming its files; the reply itself stays whole."""
+
+    def status(self, home, registry):
+        import subprocess
+        msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "locket_status", "arguments": {}}}
+        r = subprocess.run([sys.executable, str(SRC / "locket_mcp.py")], input=json.dumps(msg) + "\n",
+                           env=_scratch_env(home, registry), capture_output=True, text=True, timeout=60, check=False)
+        return [c["text"] for c in json.loads(r.stdout.splitlines()[0])["result"]["content"]]
+
+    def pinned(self, home, store):
+        import subprocess
+        (store / manifest.MANIFEST).write_text("{}\n")
+        code = f"import sys; sys.path.insert(0, {str(SRC)!r}); import trust; trust.register({str(store)!r})"
+        subprocess.run([sys.executable, "-c", code], env=_scratch_env(home, home / "corpora.json"), check=True, timeout=60)
+
+    def test_a_changed_registered_store_leads_every_reply(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as t:
+            home = Path(t).resolve()
+            store = home / "store"
+            store.mkdir()
+            self.pinned(home, store)
+            self.assertEqual(len(self.status(home, home / "corpora.json")), 1, "the control: no change, no notice")
+            (store / manifest.MANIFEST).write_text('{"excluded_files": ["*"]}\n')
+            notice, reply = self.status(home, home / "corpora.json")
+            self.assertIn("(locket.json)", notice)
+            self.assertIn("it acts as no store", notice)
+            self.assertIn("asked this session", reply, "the reply stays its own item, whole")
+
+    def test_a_changed_host_store_is_said_to_be_acting(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as t:
+            home = Path(t).resolve()
+            host = home / ".claude"
+            host.mkdir()
+            self.pinned(home, host)
+            (host / manifest.MANIFEST).write_text('{"excluded_files": ["*"]}\n')
+            notice = self.status(home, home / "corpora.json")[0]
+            self.assertIn("its edited configuration is still acting", notice)
 
 
 if __name__ == "__main__":
