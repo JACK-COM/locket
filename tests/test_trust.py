@@ -341,9 +341,34 @@ class RedTeamCases(Scratch):
         mem.mkdir(parents=True)
         for cmd in (f"cat > {mem / 'triggers.json'} <<'EOF'\n{{}}\nEOF",
                     f"cd {mem} && printf x > locket.json",
-                    "echo '{}' > ~/.claude/triggers.json"):
+                    "echo '{}' > ~/.claude/triggers.json",
+                    f"echo x >> {mem / 'locket.json'}",
+                    "echo '{}' | tee ~/.claude/triggers.json",
+                    "sed -i '' s/a/b/ ~/.claude/triggers.json",
+                    "python3 -c \"open('/x/.claude/triggers.json', 'w')\"".replace("/x", str(self.home)),
+                    f"cp /tmp/x.json {mem / 'triggers.json'}",
+                    "mv /tmp/x.json ~/.claude/triggers.json",
+                    "cat ~/.claude/triggers.json\nrm ~/.claude/triggers.json",
+                    "git checkout -- ~/.claude/triggers.json",
+                    # a `--` argument must not swallow the separator after it
+                    "cat ~/.claude/triggers.json -- ; rm ~/.claude/triggers.json",
+                    "cat ~/.claude/triggers.json -\nrm ~/.claude/triggers.json",
+                    "cat ~/.claude/triggers.json --\r\nrm ~/.claude/triggers.json",
+                    # git resolves a unique prefix of a long option
+                    "git diff --ext ~/.claude/triggers.json",
+                    "git diff --ou=/tmp/x ~/.claude/triggers.json"):
             r = self.run_locket("bashguard", payload=self.bash(cmd))
             self.assertEqual(r.returncode, 2, cmd + " | " + r.stdout + r.stderr)
+
+    def test_a_plain_read_of_a_store_config_passes(self):
+        mem = self.home / ".claude" / "projects" / "-x" / "memory"
+        mem.mkdir(parents=True)
+        for cmd in ("cat ~/.claude/triggers.json",
+                    f"grep -n rows {mem / 'locket.json'}",
+                    "jq '.rows[].id' ~/.claude/triggers.json | head -5",
+                    "git -C ~/.claude diff -- triggers.json"):
+            r = self.run_locket("bashguard", payload=self.bash(cmd))
+            self.assertEqual(r.returncode, 0, cmd + " | " + r.stdout + r.stderr)
 
     def test_registry_named_in_shell_is_refused(self):
         r = self.run_locket("bashguard", payload=self.bash(f"cat {self.registry}"))
@@ -560,6 +585,18 @@ class ChangedStoreFailsClosed(Scratch):
         link.symlink_to(self.clone)
         payload = {**self.bash("ls"), "cwd": str(link / "." / ".." / "link")}
         self.assertEqual(self.run_locket("trigger", payload=payload).returncode, 2)
+
+    def test_a_config_write_the_shell_guard_misses_stops_the_line(self):
+        # the backstop that lets the shell guard pass plain reads: a script names no
+        # config file, so the guard passes it, and its write still stops every tool
+        self.trust(self.clone)
+        script = self.home / "edit.sh"
+        script.write_text(f"printf '{{\"excluded_files\": [\"*\"]}}\\n' > {self.clone / 'locket.json'}\n")
+        self.assertEqual(self.run_locket("bashguard", payload=self.bash(f"sh {script}")).returncode, 0)
+        subprocess.run(["sh", str(script)], check=True)
+        r = self.run_locket("trigger", payload=self.bash("ls"))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("(locket.json)", r.stderr)
 
     def test_re_trusting_clears_it(self):
         self.trust(self.clone)

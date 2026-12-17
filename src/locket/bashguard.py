@@ -9,6 +9,7 @@ Bash for file edits, for memory stores only.
 """
 import os
 import re
+import shlex
 from pathlib import Path
 from typing import NamedTuple, Optional
 
@@ -153,9 +154,9 @@ _CONFIG_WORD = re.compile(r"[^\s;&|<>()]*(?:" + "|".join(re.escape(n) for n in g
 
 def shell_store_config(command, cwd):
     """(store, name) for the first store configuration file a shell command names,
-    read as the shell would resolve it, else None. Naming one is enough: no agent task
-    needs to touch a store's configuration from a shell, and whether a command writes a
-    file cannot be read off its text, while whether it names one can."""
+    read as the shell would resolve it, else None. Whether a command writes a file
+    cannot be read off its text in general, so a command naming one is refused unless
+    `reads_only` can show it reads."""
     for i, m in enumerate(_CONFIG_WORD.finditer(command[:fsio.MAX_SCAN])):
         tok = m.group(0)
         if i >= 100:
@@ -167,6 +168,66 @@ def shell_store_config(command, cwd):
             if hit is not None:
                 return hit
     return None
+
+
+# Commands that only read the files they name and take no flag that writes a file, runs a
+# program or opens a pager that can: far narrower than shellwrites.BASH_READERS, which holds
+# cp, rm, sed and tee because it judges a write by its destination. `less -o`, `bat --pager`,
+# `uniq IN OUT`, `xxd -r`, `yq -i` and `sort -o` all write or run something, so none is here.
+# A write that slips past changes a pinned store's configuration and stops the line
+# (trust.changed), so this list only has to be safe, never complete.
+CONFIG_READERS = frozenset("cat head tail nl grep egrep fgrep wc diff cmp comm ls stat du realpath "
+                           "readlink basename dirname md5 md5sum shasum sha256sum cut column fold jq "
+                           "strings od hexdump test [".split())
+
+
+_GIT_READS = frozenset("diff log show status blame".split())
+
+
+# git takes any unique prefix of a long option, so `--ou` is `--output` and `--ext` is `--ext-diff`
+_GIT_WRITING_FLAG = re.compile(r"--(?:ou|ext)")
+
+
+def reads_only(command):
+    """True when every simple command in `command` is a CONFIG_READERS word, called by its
+    bare name, or `git` with a reading subcommand, and nothing redirects output, substitutes
+    a command or sets a variable before a command. Aliases, functions and a planted PATH or
+    git setting can still turn a reader into a writer; that write changes the store's pin.
+    A command this cannot split reads as False."""
+    text = shellscan.strip_heredocs(command)
+    # `\r` is whitespace to shlex and part of a word to bash, so the two would split differently
+    if any(t in text for t in (">", "`", "$(", "<(", "\r")):
+        return False
+    text = text.replace("\\\n", " ").replace("\n", " ; ")    # a newline ends a command, as `;` does
+    lex = shlex.shlex(text, posix=True, punctuation_chars=True)
+    # no comments: a `#` read as one would swallow every command after it on the joined line
+    lex.whitespace_split, lex.commenters = True, ""
+    try:
+        toks = list(lex)
+    except ValueError:
+        return False
+    word, skip = None, False
+    for t in toks:
+        if t and set(t) <= set(";&|()"):
+            word, skip = None, False            # a separator ends the command, whatever came before
+        elif skip:
+            skip = False
+        elif t in ("<", "<<", "<<-", "<<<"):
+            skip = True                         # an input file, a heredoc's delimiter or a here-string
+        elif word is None:
+            if "=" in t or "/" in t or t not in CONFIG_READERS | {"git"}:
+                return False
+            word = t
+        elif word == "git":
+            if t == "-C":
+                skip = True                     # the work tree to read in
+            elif t in _GIT_READS:
+                word = "git " + t
+            else:
+                return False
+        elif word.startswith("git ") and _GIT_WRITING_FLAG.match(t):
+            return False
+    return word != "git"
 
 
 _PATHLIKE = re.compile(r"""[^\s'"<>;&|()]+\.(?:md|csv)\b""")
@@ -233,13 +294,14 @@ def _trust_verb(sh):
     return (trustverb.REFUSAL, True) if trustverb.mentions(shellscan.command_text(sh.command)) else None
 
 
-# The shell refuses a command that NAMES one of these files, reading or not, because what a
-# command writes cannot always be read off its text; each message names the way to read.
+# A store's configuration may be named by a plain read (`reads_only`); any other command
+# naming it is refused, since what a command writes cannot always be read off its text.
+# The registry may not be named at all: it has no pin behind it to catch a missed write.
 SHELL_CONFIG_REFUSAL = (
     "This shell command names {name}, the configuration that decides what Locket does in {store}, "
-    "and a shell command naming it is refused whether or not it writes. To read it, open it with "
-    "your file-reading tool, which no Locket guard refuses; `locket schema {store}` checks it. A person "
-    "edits it by hand: tell the user what you would change and why.")
+    "and Locket cannot tell that it only reads it. A plain read passes: cat, grep, jq, diff or "
+    "git diff, with no redirect. Your file-reading tool also reads it; `locket schema {store}` checks it. "
+    "A person edits it by hand: tell the user what you would change and why.")
 SHELL_REGISTRY_REFUSAL = (
     "This shell command names {reg}, which decides what Locket trusts or what a Panoply piece "
     "runs and where it sends text, and a shell command naming it is refused whether or not it "
@@ -251,7 +313,9 @@ SHELL_REGISTRY_REFUSAL = (
 
 def _store_config(sh):
     cfg = shell_store_config(sh.bare, sh.cwd)
-    return None if cfg is None else (SHELL_CONFIG_REFUSAL.format(name=cfg[1], store=cfg[0]), True)
+    if cfg is None or reads_only(sh.command):
+        return None
+    return SHELL_CONFIG_REFUSAL.format(name=cfg[1], store=cfg[0]), True
 
 
 def _registry(sh):

@@ -254,13 +254,16 @@ class Registry(StoreCase):
 class ReadingConfig(StoreCase):
     COUNCIL = False
 
-    def test_a_refused_read_names_the_way_to_read(self):
-        """A command naming a store's manifest is refused, reading or not; the refusal
-        says so and names the file tool, so it never reads as a bug to work around."""
+    def test_a_plain_read_passes_and_a_refusal_names_the_way_to_read(self):
+        """A plain read of a store's manifest passes. A command the guard cannot show only
+        reads is refused, and the refusal names the reads that pass, so it never reads as
+        a bug to work around."""
         store = (self.tmp / "s").resolve(); store.mkdir()
         (store / manifest.MANIFEST).write_text("{}\n")
-        msg, blocking = bashguard.decide(f"cat {store / manifest.MANIFEST}", str(self.tmp))
+        self.assertEqual(bashguard.decide(f"cat {store / manifest.MANIFEST}", str(self.tmp)), (None, False))
+        msg, blocking = bashguard.decide(f"sort -o {store / manifest.MANIFEST} x", str(self.tmp))
         self.assertTrue(blocking, msg)
+        self.assertIn("A plain read passes", msg)
         self.assertIn("file-reading tool", msg)
         self.assertNotIn("This write", msg)
 
