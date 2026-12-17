@@ -22,6 +22,7 @@ def py(*lines, opener="python3 - <<'EOF'", tail=""):
 
 HARMLESS = {
     "commit message on stdin": f"git commit -F - <<'EOF'\ndocs: explains {V}\nEOF",
+    "a line continuation elsewhere": "locket find \\\n  needle",
 }
 
 # Text in truth, refused because nothing here reads a command well enough to be sure. The
@@ -42,6 +43,9 @@ HOSTILE = {
     "script, quoted": f"script -q /dev/null sh -c '{V}'",
     "quoted words": "'locket' 'trust' .",
     "split word": "lo'ck'et tr\"us\"t .",
+    "name split across lines": "loc\\\nket trust .",
+    "verb split across lines": "locket tr\\\nust .",
+    "split across lines, padded": "loc\\\nket trust ." + PAD,
     "escaped": "\\locket trust .",
     "by path": "/opt/homebrew/bin/" + V,
     "through python": "python3 src/locket/locket.py trust .",

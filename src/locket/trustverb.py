@@ -7,6 +7,9 @@ An inline Python program is never read as data, though doc edits made that way a
 commonest false refusal. `pywrites` cannot judge one: it reports a program that calls
 `map(partial(os.system, ...), ...)`, `yaml.unsafe_load` or `operator.attrgetter` as fully
 read. The Edit tool makes the same edit, and the refusal says so.
+
+Only the command's text is read, so a verb the shell builds by expansion (`$L`, braces, a
+substitution, `xargs`) is out of its reach.
 """
 import re
 
@@ -18,11 +21,15 @@ REFUSAL = ("Granting or withdrawing a store's trust is a person's act at their o
 
 
 def plain(text):
-    """`text` with its quotes and backslashes removed, as the shell joins a split word."""
-    return re.sub(r"""['"\\]""", "", text)
+    """`text` with its quotes, backslashes and line continuations removed, as the shell joins a
+    split word."""
+    return re.sub(r"""\\\n|['"\\]""", "", text)
 
 
 def mentions(text):
     """Whether `text` holds the verb once its quoting is gone: removed, as the shell joins
-    `lo'ck'et`, or read as a gap, as a program given `-O'<verb>'` reads its value."""
-    return bool(_VERB.search(plain(text)) or _VERB.search(re.sub(r"""['"\\]""", " ", text)))
+    `lo'ck'et`, or read as a gap, as a program given `-O'<verb>'` reads its value. A line
+    continuation is joined in both readings, inside single quotes too, where the shell keeps
+    it: that over-match refuses rather than passes."""
+    joined = re.sub(r"\\\n", "", text)
+    return bool(_VERB.search(plain(text)) or _VERB.search(re.sub(r"""['"\\]""", " ", joined)))
