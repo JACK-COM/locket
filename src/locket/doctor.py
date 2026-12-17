@@ -12,6 +12,7 @@ import adapters
 import corpora
 import corpus
 import health
+import hosts
 import install
 import ledger
 import manifest
@@ -132,10 +133,19 @@ def check_trust(m, row):
         loose = None
         row("warn", "trust", f"the scan for untrusted stores failed ({type(e).__name__}: {e})")
     for d in loose or []:
-        why = ("changed since you trusted it" if trust.changed_since_trust(d) else "not trusted")
-        row("warn", "trust", f"{d} holds a {manifest.MANIFEST} that is {why}, so it acts as no store: "
+        files = trust.changed(d)
+        if files:
+            row("fail", "trust", f"{d} changed since you trusted it ({', '.join(files)}): every tool but a read "
+                "is refused in it until a person re-trusts it",
+                f"read the change, then  locket trust {shlex.quote(str(d))}  at a terminal")
+            continue
+        row("warn", "trust", f"{d} holds a {manifest.MANIFEST} that is not trusted, so it acts as no store: "
             "its trigger rows, ledger schemas and sources are ignored",
             f"locket trust {shlex.quote(str(d))}  (at a terminal, if you made it), or delete its {manifest.MANIFEST}")
+    for h in hosts.homes().values():     # a pinned host store is a registry row, so `loose` names it changed
+        if trust.unpinned_host(h):
+            row("warn", "trust", f"host store {h} is trusted by path with no pin, so a change to its "
+                "configuration acts unseen", f"locket trust {shlex.quote(str(h))}  at a terminal")
     if loose is not None:
         row("ok", "trust", f"scope: directories {adapters.named(m for m in adapters.TARGETS if m in adapters.HOSTS)} have opened a session in, "
             "and their parents" + ("" if loose else "; no untrusted store found"))

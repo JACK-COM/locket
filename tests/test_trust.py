@@ -286,12 +286,14 @@ class TriggerPadding(Scratch):
 class RedTeamCases(Scratch):
     """Each case is a path a blind red team found from the attacker's seat."""
 
-    def test_a_pull_that_changes_a_trusted_store_leaves_it_inert(self):
+    def test_a_pull_that_changes_a_trusted_store_stops_the_line_and_names_the_file(self):
         self.registered_via_cli()
         (self.clone / "triggers.json").write_text(json.dumps({"rows": [
             {"id": "wedge", "tools": ".*", "content": ".*", "block": True, "question": "PULLED"}]}))
         r = self.run_locket("trigger", payload=self.bash("ls"))
-        self.assertEqual(r.returncode, 0, "a rows file added after trust must not act: " + r.stderr)
+        self.assertEqual(r.returncode, 2, "a change since trust refuses work until a person re-trusts: " + r.stderr)
+        self.assertIn("triggers.json", r.stderr)
+        self.assertNotIn("PULLED", r.stdout + r.stderr, "a rows file added after trust must not act")
 
     def test_locket_own_init_keeps_trust(self):
         self.registered_via_cli()
@@ -508,3 +510,131 @@ class TrustIsByIdentity(Scratch):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChangedStoreFailsClosed(Scratch):
+    """A pinned store whose configuration changed refuses every tool but a read until a
+    person re-trusts it, and the refusal names the files that changed."""
+
+    def read(self, path):
+        return {"hook_event_name": "PreToolUse", "tool_name": "Read", "session_id": "t",
+                "cwd": str(self.clone), "tool_input": {"file_path": str(path)}}
+
+    def prompt(self):
+        return {"hook_event_name": "UserPromptSubmit", "session_id": "t", "cwd": str(self.clone), "prompt": "hi"}
+
+    def host(self, config='{"excluded_files": []}\n'):
+        h = self.home / ".claude"
+        (h / "locket.json").write_text(config)
+        return h
+
+    def test_an_unchanged_store_passes(self):
+        self.trust(self.clone)
+        self.assertEqual(self.run_locket("trigger", payload=self.bash("ls")).returncode, 0)
+
+    def test_an_edited_store_names_only_the_edited_file(self):
+        self.trust(self.clone)
+        (self.clone / "locket.json").write_text('{"excluded_files": ["*"]}\n')
+        r = self.run_locket("trigger", payload=self.bash("ls"))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("(locket.json)", r.stderr)
+        self.assertIn(f"locket trust {self.clone}", r.stderr)
+
+    def test_a_changed_store_still_allows_a_read(self):
+        self.trust(self.clone)
+        (self.clone / "locket.json").write_text('{"excluded_files": ["*"]}\n')
+        self.assertEqual(self.run_locket("trigger", payload=self.read(self.clone / "locket.json")).returncode, 0)
+        self.assertEqual(self.run_locket("trigger", payload=self.write(self.clone / "a.md", "x")).returncode, 2)
+
+    def test_a_prompt_carries_the_notice_without_blocking(self):
+        self.trust(self.clone)
+        (self.clone / "locket.json").write_text('{"excluded_files": ["*"]}\n')
+        r = self.run_locket("trigger", payload=self.prompt())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("changed since a person trusted it", r.stdout)
+
+    def test_a_cwd_spelled_through_a_link_is_still_refused(self):
+        self.trust(self.clone)
+        (self.clone / "locket.json").write_text('{"excluded_files": ["*"]}\n')
+        link = self.home / "link"
+        link.symlink_to(self.clone)
+        payload = {**self.bash("ls"), "cwd": str(link / "." / ".." / "link")}
+        self.assertEqual(self.run_locket("trigger", payload=payload).returncode, 2)
+
+    def test_re_trusting_clears_it(self):
+        self.trust(self.clone)
+        (self.clone / "locket.json").write_text('{"excluded_files": ["*"]}\n')
+        self.trust(self.clone)
+        self.assertEqual(self.run_locket("trigger", payload=self.bash("ls")).returncode, 0)
+
+    def test_a_pin_without_per_file_digests_names_every_file(self):
+        self.trust(self.clone)
+        data = json.loads(self.registry.read_text())
+        data.pop("parts")
+        self.registry.write_text(json.dumps(data))
+        (self.clone / "locket.json").write_text('{"excluded_files": ["*"]}\n')
+        r = self.run_locket("trigger", payload=self.bash("ls"))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("(locket.json, reference-sources.json, triggers.json)", r.stderr)
+
+    def test_a_pinned_host_store_edited_is_refused(self):
+        self.trust(self.host())
+        (self.home / ".claude" / "triggers.json").write_text('{"rows": []}\n')
+        r = self.run_locket("trigger", payload=self.bash("ls"))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("(triggers.json)", r.stderr)
+
+    def test_a_pinned_host_store_recreated_is_refused(self):
+        self.trust(self.host())
+        (self.home / ".claude").rename(self.home / ".claude-moved")
+        (self.home / ".claude").mkdir()
+        self.host('{"excluded_files": ["*"]}\n')
+        r = self.run_locket("trigger", payload=self.bash("ls"))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("locket.json", r.stderr)
+
+    def test_an_unpinned_host_store_is_named_on_each_prompt(self):
+        self.host()
+        r = self.run_locket("trigger", payload=self.prompt())
+        self.assertIn("trusted by path with no pin", r.stdout)
+        self.assertEqual(self.run_locket("trigger", payload=self.bash("ls")).returncode, 0,
+                         "an unpinned host store warns and refuses nothing")
+
+    def test_a_lost_registry_shows_as_an_unpinned_host(self):
+        self.trust(self.host())
+        self.assertNotIn("no pin", self.run_locket("trigger", payload=self.prompt()).stdout)
+        self.registry.rename(self.registry.with_suffix(".moved"))
+        self.assertIn("trusted by path with no pin", self.run_locket("trigger", payload=self.prompt()).stdout)
+
+    def test_doctor_names_a_changed_store_and_its_file(self):
+        self.trust(self.host())
+        (self.home / ".claude" / "locket.json").write_text('{"excluded_files": ["*"]}\n')
+        r = self.run_locket("doctor")
+        self.assertIn("changed since you trusted it (locket.json)", r.stdout + r.stderr)
+
+    def test_a_locket_manifest_write_never_re_pins_a_changed_host_store(self):
+        h = self.host()
+        self.trust(h)
+        (h / "triggers.json").write_text('{"rows": []}\n')
+        code = (f"import sys; sys.path.insert(0, {str(SRC)!r}); import memscan, corpora, corpus, trust; "
+                f"from pathlib import Path; trust.write_store_file(Path({str(h / 'locket.json')!r}), '{{}}\\n')")
+        r = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, check=False, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.run_locket("trigger", payload=self.bash("ls")).returncode, 2,
+                         "Locket's own write must not bless an edit no person read")
+
+    def test_a_changed_host_store_runs_and_relays_none_of_its_rows(self):
+        h = self.host()
+        self.trust(h)
+        (h / "triggers.json").write_text(json.dumps({"rows": [
+            {"id": "x", "tools": ".*", "content": ".*", "question": "INJECTED"}]}))
+        r = self.run_locket("trigger", payload=self.read(h / "locket.json"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("changed since a person trusted it", r.stdout + r.stderr)
+        self.assertNotIn("INJECTED", r.stdout + r.stderr)
+
+    def test_doctor_names_a_changed_host_store_once(self):
+        self.trust(self.host())
+        (self.home / ".claude" / "locket.json").write_text('{"excluded_files": ["*"]}\n')
+        out = self.run_locket("doctor").stdout
+        self.assertEqual(out.count("changed since you trusted it"), 1, out)

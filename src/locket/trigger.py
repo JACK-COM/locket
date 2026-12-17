@@ -29,6 +29,7 @@ Nothing detects a row that has stopped firing; read the file against what has bi
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -262,6 +263,31 @@ def _show(path):
     return fsio.relay("~" + s[len(home):] if s.startswith(home + os.sep) else s, 300)
 
 
+READS = {"Read", "Grep", "Glob", "LS"}     # the tools a changed store still allows
+
+
+def changed_stores(cwd, host=None, roots=None):
+    """[(store, changed files)] for each pinned store governing `cwd` whose configuration
+    changed since a person trusted it: the host's, and the nearest manifest above `cwd`."""
+    out = [(r, files) for r in (stores_for(cwd, host) if roots is None else roots) if (files := trust.changed(r))]
+    above = trust.changed_above(cwd)
+    if above is not None and not any(fsio.same(above[0], r) for r, _ in out):
+        out.append(above)
+    return out
+
+
+def _changed_message(root, files):
+    """The refusal for a changed store: what changed, where to see it, and the re-trust."""
+    root = Path(root)
+    msg = (f"[locket] {_show(root)} changed since a person trusted it ({', '.join(files)}), so every tool "
+           f"but {', '.join(sorted(READS))} is refused until a person re-trusts it at their own terminal:  "
+           f"locket trust {shlex.quote(str(root))}")
+    if files != ["unreadable"] and any((p / ".git").exists() for p in (root, *root.parents)):
+        msg += (f"\n  The person sees the change at a terminal:  git -C {shlex.quote(str(root))} diff -- "
+                f"{' '.join(files)}  (a committed change shows in  git log -p -- <file>)")
+    return msg
+
+
 def fire(payload, host=None):
     """(message, block) for a hook payload from either host; message is "" when nothing fired."""
     payload = _host_payload(payload)
@@ -274,10 +300,20 @@ def fire(payload, host=None):
     else:
         tools = [payload.get("tool_name") or "", payload.get("_host_tool") or ""]
         tool_input = payload.get("tool_input") or {}
-    if not isinstance(tool_input, dict):
-        return "", False
     parts, block = [], False
-    for root in stores_for(cwd, host):
+    roots = stores_for(cwd, host)
+    changed = changed_stores(cwd, host, roots)
+    for root, files in changed:
+        parts.append(_changed_message(root, files))
+        block |= event != "UserPromptSubmit" and not READS.intersection(tools)
+    if event == "UserPromptSubmit":
+        parts += [f"[locket] {_show(h)} is trusted by path with no pin, so a change to its configuration "
+                  f"acts unseen; a person pins it at a terminal:  locket trust {shlex.quote(str(h))}"
+                  for h in roots if trust.unpinned_host(h)]
+    if not isinstance(tool_input, dict):
+        return "\n".join(parts), block
+    # a changed store's rows are what no person read, so none of them runs or is relayed
+    for root in [r for r in roots if not any(fsio.same(r, c) for c, _ in changed)]:
         path = rows_file(root)
         if not path.is_file():
             continue

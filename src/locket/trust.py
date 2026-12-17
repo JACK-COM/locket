@@ -49,7 +49,31 @@ def registry_pins() -> dict[str, str]:
     return {str(k): v for k, v in pins.items() if isinstance(v, str)} if isinstance(pins, dict) else {}
 
 
+def registry_parts() -> dict[str, dict]:
+    """{registered path: {configuration file name: sha256 or "absent"}} as a person
+    trusted it, so a change can be named file by file; a pin older than 0.20 has none."""
+    parts = _registry_data().get("parts")
+    return {str(k): v for k, v in parts.items() if isinstance(v, dict)} if isinstance(parts, dict) else {}
+
+
 _DIGESTS: dict[str, tuple] = {}         # store: (stat signature, digest)
+
+
+def _config_files(d: Path) -> list[Path]:
+    """The files that make a store act: its manifest, its legacy sources file and its rows file."""
+    m = manifest.manifest_data(d)
+    return [manifest.manifest_file(d), d / manifest.LEGACY_MANIFEST, manifest.triggers_file(d, m.get("triggers"))]
+
+
+def _file_digests(d: Path) -> dict[str, str]:
+    out = {}
+    for f in _config_files(d):
+        try:
+            with fsio.open_safe(f, binary=True) as fh:
+                out[f.name] = hashlib.sha256(fh.read()).hexdigest()
+        except OSError:
+            out[f.name] = "absent"
+    return out
 
 
 def config_digest(d: fsio.StrPath) -> str:
@@ -58,8 +82,7 @@ def config_digest(d: fsio.StrPath) -> str:
     so a `git pull` that adds a block-all row or a source from elsewhere leaves the
     store inert until a person trusts what it now says."""
     d = Path(d)
-    m = manifest.manifest_data(d)
-    files = [manifest.manifest_file(d), d / manifest.LEGACY_MANIFEST, manifest.triggers_file(d, m.get("triggers"))]
+    files = _config_files(d)
     parts: list[tuple] = []
     for f in files:
         try:
@@ -148,6 +171,46 @@ def changed_since_trust(d: fsio.StrPath) -> bool:
     return ident in rows and rows[ident] is not None and rows[ident] != config_digest(d)
 
 
+def changed(d: fsio.StrPath) -> Optional[list[str]]:
+    """The configuration files of a pinned store that differ from what a person trusted, or
+    None while it matches or carries no pin. Every file where the pin predates per-file
+    digests, and ["unreadable"] on any error: a check that cannot read must not pass."""
+    try:
+        d = Path(d).expanduser().resolve()
+        if not changed_since_trust(d):
+            return None
+        then = next((v for k, v in registry_parts().items() if fsio.same(Path(k), d)), None)
+        now = _file_digests(d)
+        if not then:
+            return sorted(now)
+        return sorted(n for n in set(now) | set(then) if now.get(n) != then.get(n)) or sorted(now)
+    except Exception:  # noqa: BLE001  read inside every hook; an error must refuse, never pass
+        return ["unreadable"]
+
+
+def changed_above(cwd: fsio.StrPath) -> Optional[tuple[Path, list[str]]]:
+    """(store, changed files) for the nearest directory at or above `cwd` holding a manifest,
+    when it is a pinned store whose configuration changed, else None. `corpora.phys_root_of`
+    drops an untrusted store, so a changed one is found by its own walk; an error refuses."""
+    try:
+        d = Path(cwd).expanduser().resolve()
+        for p in (d, *d.parents):
+            if manifest.has_manifest(p):
+                files = changed(p)
+                return (p, files) if files else None
+    except Exception:  # noqa: BLE001  read inside every hook; an error must refuse, never pass
+        return Path(str(cwd)), ["unreadable"]
+    return None
+
+
+def unpinned_host(d: fsio.StrPath) -> bool:
+    """A host store holding a manifest with no pin: trusted by path, so a change to its
+    configuration acts at once. `locket trust <home>` at a terminal pins it."""
+    d = Path(d)
+    return (any(fsio.same(d, h) for h in hosts.homes().values()) and manifest.has_manifest(d)
+            and not any(fsio.same(d, Path(k)) for k in registry_pins()))
+
+
 def registry_stale() -> list[Path]:
     """Registered paths whose manifest is gone. Listed, never enumerated."""
     return [p for p in registry() if not manifest.has_manifest(p)]
@@ -162,8 +225,10 @@ def write_store_file(path: Path, text: str) -> None:
         raise OSError(f"{p} is a symlink; Locket writes no file through one")
     # Locket's own edit to a manifest a person trusted keeps that trust: the pin moves
     # to what Locket wrote. Any other edit leaves the store inert until re-trusted.
+    # A host store passes `granted` even when changed, so a changed store is never re-pinned
+    # here: that would bless an edit no person read.
     repin = (p.name in (manifest.MANIFEST, manifest.LEGACY_MANIFEST) and granted(p.parent)
-             and any(fsio.same(p.parent, r) for r in registry()))
+             and any(fsio.same(p.parent, r) for r in registry()) and not changed_since_trust(p.parent))
     try:                                    # an edited file keeps its mode; a new one takes the umask's
         mode = os.stat(p).st_mode & 0o777
     except FileNotFoundError:
@@ -191,11 +256,14 @@ def pin_unpinned() -> Optional[list[Path]]:
     return todo
 
 
-def _write_registry(rows: list, pins: Optional[dict[str, str]] = None) -> None:
+def _write_registry(rows: list, pins: Optional[dict[str, str]] = None,
+                    parts: Optional[dict[str, dict]] = None) -> None:
     paths.PATHS.state.mkdir(parents=True, exist_ok=True)
     keep = sorted({str(p) for p in rows})
     pins = {k: v for k, v in (registry_pins() if pins is None else pins).items() if k in keep}
-    fsio.replace_atomic(paths.PATHS.registry, json.dumps({"corpora": keep, "pins": pins}, indent=2) + "\n", ".corpora.")
+    parts = {k: v for k, v in (registry_parts() if parts is None else parts).items() if k in keep}
+    fsio.replace_atomic(paths.PATHS.registry, json.dumps({"corpora": keep, "pins": pins, "parts": parts},
+                                                         indent=2) + "\n", ".corpora.")
 
 
 def register(root: fsio.StrPath) -> bool:
@@ -207,7 +275,10 @@ def register(root: fsio.StrPath) -> bool:
     pins = registry_pins()
     pins.pop(str(old), None)
     pins[str(old or root)] = config_digest(root)
-    _write_registry(rows if old else rows + [root], pins)
+    parts = registry_parts()
+    parts.pop(str(old), None)
+    parts[str(old or root)] = _file_digests(root)
+    _write_registry(rows if old else rows + [root], pins, parts)
     return old is None
 
 
@@ -340,7 +411,8 @@ def grant_trust(d: fsio.StrPath, confirm: Optional[Callable[[Path], bool]] = Non
     """Register `d` once `confirm(d)` says a person agreed, printing the outcome.
     True when `d` is trusted afterwards."""
     d = Path(d).expanduser().resolve()
-    if granted(d):
+    # a host store is trusted by path, so it is pinned here as a registered store is
+    if granted(d) and not unpinned_host(d) and not changed_since_trust(d):
         print(f"registry: {paths.PATHS.registry} (already listed)" if any(fsio.same(d, r) for r in registry())
               else f"trust: {d} is a store by convention on this host")
         return True
