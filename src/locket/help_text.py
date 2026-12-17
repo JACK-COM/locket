@@ -20,7 +20,7 @@ USAGE
   Hermes. On Claude Code the members are memory, rules, skills, agents, and
   agent-memory, plus the markdown at the root; on Hermes the member is memories
   plus SOUL.md. Everything else under the home is host state and never corpus,
-  and each `~/.claude/projects/<slug>/memory` is a store of its own. Any other
+  and each `~/.claude/projects/<slug>/memory` that holds a file is a store of its own. Any other
   directory becomes one with `init <dir>`, which writes a `locket.json` manifest
   into it and registers the path in `~/.locket/corpora.json` so that `corpora`,
   `all`, and a name can find it. The write-time gate and a literal path honour

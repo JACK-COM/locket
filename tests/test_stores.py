@@ -147,6 +147,13 @@ class Stores(StoreCase):
         paths.PATHS.host_stores["council"] = fake
         try:
             assert "-Users-x-devdocs" in corpora.all_corpora(), "an unnamed project store is keyed by its slug"
+            empty = fake / "projects" / "-private-tmp-scratch" / "memory"
+            (empty / "sub").mkdir(parents=True); (empty / ".DS_Store").write_text("")
+            corpora.clear_settings()
+            assert "-private-tmp-scratch" not in corpora.all_corpora(), "a project store with no file is not listed"
+            (empty / "sub" / "n.md").write_text("A note.\n"); corpora.clear_settings()
+            assert "-private-tmp-scratch" in corpora.raw_corpora(), "it is listed once it holds a file"
+            shutil.rmtree(empty.parent); corpora.clear_settings()
             (proj / manifest.MANIFEST).write_text(json.dumps({"name": "devdocs-main"})); corpora.clear_settings()
             assert corpora.all_corpora().get("devdocs-main") == proj, "a named project store is keyed by its name"
             assert corpus.resolve("devdocs-main") == proj and corpus.resolve("-Users-x-devdocs") == proj, \

@@ -16,9 +16,21 @@ import manifest
 import trust
 
 
+def _holds_a_file(d: Path) -> bool:
+    """Whether a project memory folder holds a file a store could read. Claude Code makes
+    one per working directory, scratch folders included, so an empty one is no store until
+    it holds a file. Symlinks and dotfiles (Finder's `.DS_Store`) do not count, as the
+    walker skips them; an unreadable folder counts, so a fault is listed, never hidden."""
+    try:
+        return any(p.is_file() and not p.is_symlink() and not p.name.startswith(".")
+                   for p in d.rglob("*"))
+    except OSError:
+        return True
+
+
 def raw_corpora() -> dict[str, Path]:
     """Every physical store on the machine, joined or not: each host store that
-    exists, one per Claude Code project, and every registered directory whose
+    exists, one per Claude Code project whose memory folder holds a file, and every registered directory whose
     manifest is still there. A registered store is keyed by the `name` in its
     manifest, else its basename, else its full path where either collides. A
     project store is keyed by its manifest's `name` too, else its slug, which
@@ -29,6 +41,8 @@ def raw_corpora() -> dict[str, Path]:
     # a `belongs_to` elsewhere may already point at
     taken = set(hosts.homes()) | {trust.read_manifest(p).get("name") for p in reg}
     for d in sorted((hosts.claude() / "projects").glob("*/memory")):
+        if not _holds_a_file(d):
+            continue
         name = trust.read_manifest(d).get("name")
         ok = isinstance(name, str) and name and name not in taken and name not in out
         out[name if ok and isinstance(name, str) else d.parent.name] = d

@@ -97,8 +97,8 @@ def check_selftest(m, row):
 def check_stores(m, row):
     """The stores found, those holding memory named first."""
     if m.stores:
-        # Named stores with something in them first; a project slug or an empty auto-memory
-        # (one per folder a session ever ran in) is counted, not listed.
+        # Named stores with something in them first; a store with no readable memory is
+        # counted, not listed. A project memory folder with no file is no store at all.
         empty = len(m.stores) - len(m.full)
         shown = ", ".join(m.full[:6]) + (f", and {len(m.full) - 6} more" if len(m.full) > 6 else "")
         row("ok", "stores", (f"{len(m.full)} with memory ({shown})" if m.full else "none holds memory yet")
