@@ -8,8 +8,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.harness import CMD, SRC
+import corpora
+import trigger
 import trust
 BAD_RULINGS = "Ruling,Category,Area,Date\nshort,nope,x,not-a-date\n"
 
@@ -675,3 +678,42 @@ class ChangedStoreFailsClosed(Scratch):
         (self.home / ".claude" / "locket.json").write_text('{"excluded_files": ["*"]}\n')
         out = self.run_locket("doctor").stdout
         self.assertEqual(out.count("changed since you trusted it"), 1, out)
+
+
+class AnErrorRefuses(unittest.TestCase):
+    """In process: each trust check that cannot read must refuse or list, never pass."""
+
+    def test_changed_reads_an_error_as_unreadable(self):
+        with mock.patch.object(trust, "changed_since_trust", side_effect=OSError("boom")):
+            self.assertEqual(trust.changed("/x"), ["unreadable"])
+
+    def test_changed_above_reads_an_error_as_unreadable(self):
+        with mock.patch.object(trust.manifest, "has_manifest", side_effect=OSError("boom")):
+            self.assertEqual(trust.changed_above("/x"), (Path("/x"), ["unreadable"]))
+
+    def test_a_hookless_notice_names_an_unreadable_store(self):
+        with mock.patch.object(trigger.hosts, "homes", return_value={"claude": Path("/h")}), \
+                mock.patch.object(trigger.trust, "registry", return_value=[]), \
+                mock.patch.object(trigger.trust, "changed", side_effect=RuntimeError("boom")):
+            notes = trigger.machine_notices()
+        self.assertEqual(len(notes), 1)
+        self.assertIn("(unreadable)", notes[0])
+
+    def test_a_host_tool_merely_named_read_is_refused_in_a_changed_store(self):
+        payload = {"_host": "claude", "hook_event_name": "PreToolUse", "cwd": "/c", "tool_name": "Bash",
+                   "_host_tool": "Read", "tool_input": {"command": "ls"}}
+        with mock.patch.object(trigger, "stores_for", return_value=[Path("/c")]), \
+                mock.patch.object(trigger, "changed_stores", return_value=[(Path("/c"), ["locket.json"])]):
+            self.assertTrue(trigger.fire(payload, host=Path("/h"))[1])
+            self.assertFalse(trigger.fire({**payload, "tool_name": "Read"}, host=Path("/h"))[1])
+
+    def test_a_memory_folder_counts_only_a_real_file(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / ".DS_Store").write_text("x")
+            (d / "link").symlink_to(d / ".DS_Store")
+            self.assertFalse(corpora._holds_a_file(d))
+            with mock.patch.object(Path, "rglob", side_effect=OSError("boom")):
+                self.assertTrue(corpora._holds_a_file(d), "an unreadable folder is listed, never hidden")
+            (d / "MEMORY.md").write_text("x")
+            self.assertTrue(corpora._holds_a_file(d))

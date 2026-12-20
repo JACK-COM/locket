@@ -334,7 +334,8 @@ def fire(payload, host=None):
     changed = changed_stores(cwd, host, roots)
     for root, files in changed:
         parts.append(_changed_message(root, files))
-        block |= event != "UserPromptSubmit" and not READS.intersection(tools)
+        # the normalised name only: a host tool merely called `Read` proves nothing about what it does
+        block |= event != "UserPromptSubmit" and tools[0] not in READS
     if event == "UserPromptSubmit":
         parts += [_unpinned_message(h) for h in roots if trust.unpinned_host(h)]
     if not isinstance(tool_input, dict):

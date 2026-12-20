@@ -267,6 +267,54 @@ class ReadingConfig(StoreCase):
         self.assertIn("file-reading tool", msg)
         self.assertNotIn("This write", msg)
 
+    def test_a_write_inside_a_heredoc_is_refused(self):
+        """bash runs `$(...)` and backticks in the body of a heredoc whose delimiter is
+        unquoted, so a read that carries one hides a write. The trust verb inside such a
+        substitution is refused, and inside a quoted body it is data."""
+        store = (self.tmp / "s").resolve(); store.mkdir()
+        cfg = store / manifest.MANIFEST
+        cfg.write_text("{}\n")
+        for body in (f"$(sed -i s/a/b/ {cfg})", f"`sed -i s/a/b/ {cfg}`"):
+            for cmd in (f"cat {cfg} <<EOF\n{body}\nEOF", f"cat <<EOF\n{body}\nEOF"):
+                with self.subTest(cmd=cmd):
+                    self.assertTrue(bashguard.decide(cmd, str(self.tmp))[1])
+        self.assertEqual(bashguard.decide(f"cat {cfg} <<'EOF'\nplain\nEOF", str(self.tmp)), (None, False))
+        verb = "locket " + "trust x"
+        self.assertTrue(bashguard.decide(f"cat <<EOF\n$({verb})\nEOF", str(self.tmp))[1])
+        for quoted in (f"cat <<'EOF'\n$({verb})\nEOF", f"cat <<\\EOF\n$({verb})\nEOF"):
+            with self.subTest(cmd=quoted):
+                self.assertEqual(bashguard.decide(quoted, str(self.tmp)), (None, False))
+
+
+class ReadsOnly(unittest.TestCase):
+    """What `reads_only` passes is what a changed-config refusal lets through, so every
+    reader, every git read and every way out of the list is pinned here."""
+
+    PASSES = ("cat f", "git -C . diff -- f", "git show HEAD:f", "git diff --no-ext-diff", "cat < f",
+              "cat f | jq .", "grep x f 2>&1", "grep x f 2>/dev/null", "cat f > /dev/null",
+              "cat f || true", "ls f && echo hi", "cat f >&2", "cat f <<'EOF'\nplain\nEOF", "echo x; true", "true",
+              "cat f 2>&1|jq .")
+    REFUSED = ("git diff --ext", "git diff --output=x", "git diff --ou=x", "git -c k=v diff", "git",
+               "less f", "xxd f", "cat f\nrm x", 'cat a; "rm" b', "cat f | tee o", "cat $(echo f)",
+               "cat f |& tee x", "cat f # ; rm x", "cat f > o", "cat f &> /dev/null", "cat f 2>/dev/nullx",
+               "cat f >> /dev/null2", "echo x > f", "cat <<EOF\n$(rm x)\nEOF", "cat <<'EOF'\n`rm x`\nEOF",
+               "cat f\r", "cat <(rm x)",
+               "cat f >&2'g'", 'cat f >&2"g"', "cat f >&2\\g", "cat f >&2$X", "cat f >&2~", "cat f >&2*",
+               "cat f >&2{a,b}", "cat f >/dev/null'x'", "cat f >/dev/null$X", "cat f >/dev/null~", "echo x >&3")
+
+    def test_the_table(self):
+        for cmd in self.PASSES:
+            with self.subTest(cmd=cmd):
+                self.assertTrue(bashguard.reads_only(cmd))
+        for cmd in self.REFUSED:
+            with self.subTest(cmd=cmd):
+                self.assertFalse(bashguard.reads_only(cmd))
+
+    def test_the_readers_stay_inside_the_shell_writers_reader_list(self):
+        # two lists: this one must never name a command the wider list does not know
+        import shellwrites
+        self.assertLessEqual(bashguard.CONFIG_READERS - {"git", "test", "["}, set(shellwrites.BASH_READERS))
+
 
 if __name__ == "__main__":
     unittest.main()

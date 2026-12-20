@@ -183,6 +183,15 @@ CONFIG_READERS = frozenset("cat head tail nl grep egrep fgrep wc diff cmp comm l
 
 _GIT_READS = frozenset("diff log show status blame".split())
 
+# `2>&1`, `>&2` and `2>/dev/null`: a stream joined to stdout or stderr, or discarded. An agent
+# adds these by habit, and none writes a file. The match must end at whitespace, a separator
+# or the end: bash joins a quote, `$`, `~`, `*` or `{` to the word, so `>&2'g'` writes file `2g`.
+# `&>`, `>|` and fds above 2 are not matched, so stay refused.
+_HARMLESS_REDIRECT = re.compile(r"(?<![\w&>|])[0-9]?>(?:&[12]|\s*/dev/null)(?=[\s;&|)]|$)")
+
+# `|| true` and `; echo done` read nothing and write nothing
+_NO_OP_WORDS = frozenset("true false echo".split())
+
 
 # git takes any unique prefix of a long option, so `--ou` is `--output` and `--ext` is `--ext-diff`
 _GIT_WRITING_FLAG = re.compile(r"--(?:ou|ext)")
@@ -194,9 +203,16 @@ def reads_only(command):
     a command or sets a variable before a command. Aliases, functions and a planted PATH or
     git setting can still turn a reader into a writer; that write changes the store's pin.
     A command this cannot split reads as False."""
-    text = shellscan.strip_heredocs(command)
+    # Checked on the raw command: bash runs `$(...)` in the body of a heredoc whose
+    # delimiter is unquoted, so stripping bodies first would pass a write hidden there.
+    # A quoted body holding one is refused too, deliberately: one check, failing closed.
     # `\r` is whitespace to shlex and part of a word to bash, so the two would split differently
-    if any(t in text for t in (">", "`", "$(", "<(", "\r")):
+    if any(t in command for t in ("`", "$(", "<(", "\r")):
+        return False
+    text = shellscan.strip_heredocs(command)
+    # a redirect of a stream to another or to /dev/null writes no file
+    text = _HARMLESS_REDIRECT.sub(" ", text)
+    if ">" in text:
         return False
     text = text.replace("\\\n", " ").replace("\n", " ; ")    # a newline ends a command, as `;` does
     lex = shlex.shlex(text, posix=True, punctuation_chars=True)
@@ -215,7 +231,7 @@ def reads_only(command):
         elif t in ("<", "<<", "<<-", "<<<"):
             skip = True                         # an input file, a heredoc's delimiter or a here-string
         elif word is None:
-            if "=" in t or "/" in t or t not in CONFIG_READERS | {"git"}:
+            if "=" in t or "/" in t or t not in CONFIG_READERS | _NO_OP_WORDS | {"git"}:
                 return False
             word = t
         elif word == "git":
@@ -290,8 +306,16 @@ class Shell(NamedTuple):
     autonomous: bool
 
 
+def code_text(command):
+    """`shellscan.command_text`, plus the body of each heredoc whose delimiter is unquoted
+    and that holds `$(` or a backtick: bash runs that substitution before feeding the body
+    to anything, so a name inside it is code to every rule that refuses by name."""
+    bodies = [d.body(command) for d in shellscan.heredocs(command) if not d.quoted]
+    return "\n".join([shellscan.command_text(command)] + [b for b in bodies if "$(" in b or "`" in b])
+
+
 def _trust_verb(sh):
-    return (trustverb.REFUSAL, True) if trustverb.mentions(shellscan.command_text(sh.command)) else None
+    return (trustverb.REFUSAL, True) if trustverb.mentions(code_text(sh.command)) else None
 
 
 # A store's configuration may be named by a plain read (`reads_only`); any other command
@@ -346,7 +370,7 @@ def decide(command, cwd, autonomous=False):
     MAX_SCAN goes to `oversized_decision` instead of the rules."""
     if len(command) > fsio.MAX_SCAN:
         return oversized_decision(command, cwd)
-    sh = Shell(command, trustverb.plain(shellscan.command_text(command)), cwd, autonomous)
+    sh = Shell(command, trustverb.plain(code_text(command)), cwd, autonomous)
     for rule in RULES:
         d = rule(sh)
         if d is not None:
