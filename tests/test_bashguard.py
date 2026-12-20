@@ -284,6 +284,17 @@ class ReadingConfig(StoreCase):
         for quoted in (f"cat <<'EOF'\n$({verb})\nEOF", f"cat <<\\EOF\n$({verb})\nEOF"):
             with self.subTest(cmd=quoted):
                 self.assertEqual(bashguard.decide(quoted, str(self.tmp)), (None, False))
+        # only the substitution is code: prose naming the verb beside a `$(date)` is data
+        notes = self.tmp / "n.md"
+        self.assertEqual(bashguard.decide(f"cat > {notes} <<EOF\nrun {verb} later\n$(date)\nEOF", str(self.tmp)),
+                         (None, False))
+        # every decoy close a span matcher could stop at: quoted, escaped, commented, case pattern, backticks
+        for nested in (f"$(echo $({verb}))", f"`{verb}`", f"$(echo ({verb})", f"$(date) and `{verb}",
+                       f'$(echo ")" ; {verb})', f"$(echo ')' ; {verb})", f"$(echo \\) ; {verb})",
+                       f"$(case x in x) {verb};; esac)", f"$(echo a # )\n{verb}\n)",
+                       f"\\` x `{verb}`", f"`echo \\`{verb}\\``"):
+            with self.subTest(cmd=nested):
+                self.assertTrue(bashguard.decide(f"cat > {notes} <<EOF\n{nested}\nEOF", str(self.tmp))[1])
 
 
 class ReadsOnly(unittest.TestCase):

@@ -307,11 +307,23 @@ class Shell(NamedTuple):
 
 
 def code_text(command):
-    """`shellscan.command_text`, plus the body of each heredoc whose delimiter is unquoted
-    and that holds `$(` or a backtick: bash runs that substitution before feeding the body
-    to anything, so a name inside it is code to every rule that refuses by name."""
-    bodies = [d.body(command) for d in shellscan.heredocs(command) if not d.quoted]
-    return "\n".join([shellscan.command_text(command)] + [b for b in bodies if "$(" in b or "`" in b])
+    """`shellscan.command_text`, plus the body of each heredoc whose delimiter is unquoted,
+    from its first `$(` or backtick to its end: bash runs a substitution before feeding the
+    body to anything, so a name inside one is code to every rule that refuses by name, while
+    the prose before the first one stays data."""
+    tails = []
+    for d in shellscan.heredocs(command):
+        body = d.body(command)
+        if not d.quoted and (m := _SUBSTITUTION.search(body)):
+            tails.append(body[m.start():])
+    return "\n".join([shellscan.command_text(command)] + tails)
+
+
+# ⚠ Never close a span at a matching `)` or backtick: a `)` inside quotes, a comment or a
+# case pattern, and an escaped or nested backtick, each fooled a paren-counting matcher into
+# ending early and leaving a command bash runs outside the span. Running to the body's end
+# over-includes, which only refuses more.
+_SUBSTITUTION = re.compile(r"\$\(|`")
 
 
 def _trust_verb(sh):
