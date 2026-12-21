@@ -1,12 +1,31 @@
-"""fsio: the read-only SQLite helpers."""
+"""fsio: path identity, the atomic write and the read-only SQLite helpers."""
+import os
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import tests.harness  # noqa: F401  (puts the source under test on sys.path)
 
 import fsio
+
+
+class Same(unittest.TestCase):
+    def test_a_case_variant_of_a_file_not_yet_written_is_the_same_file(self):
+        # the gate refuses a write to the triggers file and the registry through this check,
+        # so a case variant on a case-insensitive disk must match before the file exists
+        with tempfile.TemporaryDirectory() as t:
+            self.assertTrue(fsio.same(Path(t) / "Memory.md", Path(t) / "MEMORY.md"))
+            self.assertFalse(fsio.same(Path(t) / "a.md", Path(t) / "b.md"))
+
+
+class ReplaceAtomic(unittest.TestCase):
+    def test_a_failed_rename_leaves_no_temporary_file(self):
+        with tempfile.TemporaryDirectory() as t:
+            with mock.patch("os.replace", side_effect=OSError("refused")), self.assertRaises(OSError):
+                fsio.replace_atomic(Path(t) / "f", "x", ".p-")
+            self.assertEqual(os.listdir(t), [])
 
 
 class SqliteRows(unittest.TestCase):

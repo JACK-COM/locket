@@ -141,6 +141,13 @@ def _hook_health_body(d):
     assert health.health_ack() and not os.listdir(marks)
 
 
+class PidAlive(unittest.TestCase):
+    def test_a_pid_of_zero_or_below_is_never_alive(self):
+        # os.kill(0, 0) probes the caller's process group, which is always there
+        self.assertFalse(health._pid_alive(0))
+        self.assertFalse(health._pid_alive(-1))
+
+
 class HookHealth(StoreCase):
     COUNCIL = False
 
