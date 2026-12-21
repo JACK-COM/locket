@@ -44,7 +44,7 @@ def registry() -> list[Path]:
 
 def registry_pins() -> dict[str, str]:
     """{registered path: digest of its configuration when a person trusted it}. A row
-    with no pin predates pinning and is trusted as it stands until `migrate` pins it."""
+    with no pin is not trusted until a person runs `locket trust` on it again."""
     pins = _registry_data().get("pins")
     return {str(k): v for k, v in pins.items() if isinstance(v, str)} if isinstance(pins, dict) else {}
 
@@ -238,22 +238,6 @@ def write_store_file(path: Path, text: str) -> None:
     fsio.replace_atomic(p, text, f".{p.name}.", mode)
     if repin:
         register(p.parent)
-
-
-def pin_unpinned() -> Optional[list[Path]]:
-    """Pin every registered store that has no pin yet (rows from before 0.12) to its
-    configuration as it stands, once a person agrees: an unpinned row is untrusted,
-    since a registry written by hand carries no pins. Returns the stores pinned, or
-    None when a person was needed and none answered."""
-    pins = registry_pins()
-    todo = [r for r in registry() if str(r) not in pins and manifest.has_manifest(r)]
-    if todo and not person_confirms(
-            f"Pin {len(todo)} stores registered before 0.12 to their configuration as it stands?",
-            [str(r) for r in todo[:8]], "pin them"):
-        return None
-    for r in todo:
-        register(r)
-    return todo
 
 
 def _write_registry(rows: list, pins: Optional[dict[str, str]] = None,

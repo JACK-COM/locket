@@ -114,8 +114,8 @@ def check_trust(m, row):
     conventional = set(corpora.raw_corpora().values())
     unpinned = [r for r in trust.registry() if str(r) not in trust.registry_pins()]
     if unpinned:
-        row("warn", "trust", f"{len(unpinned)} stores registered before 0.12 act as no store until pinned: "
-            + ", ".join(map(str, unpinned[:4])), "locket migrate  (at a terminal)")
+        row("warn", "trust", f"{len(unpinned)} stores have no pin and act as no store until trusted again: "
+            + ", ".join(map(str, unpinned[:4])), "locket trust <store>  (at a terminal)")
     skipped = []
     for r in set(m.stores.values()):
         try:
@@ -256,13 +256,6 @@ def check_schema(m, row):
         row("warn", "schema", f"{paths.PATHS.schema_file} not written; editors get no manifest hints", "locket schema")
 
 
-def check_old_links(m, row):
-    """Links under the older command names."""
-    old = [n for n in install.LINKS[1:] if (install.BIN / n).is_symlink() and install.ours(install.BIN / n)]
-    if old:
-        row("warn", "old links", f"{', '.join(old)} still linked in {install.BIN}", "locket install")
-
-
 def check_hosts(m, row):
     """Each install target's own rows, in `adapters.TARGETS` order."""
     for target in adapters.TARGETS:
@@ -272,7 +265,7 @@ def check_hosts(m, row):
 # Run in order, each adding its rows through `row(level, what, detail, fix=None)`; a new
 # check is one function placed here, a host's own checks live in its adapter module.
 CHECKS = (check_command, check_selftest, check_stores, check_trust, check_config, check_embedder,
-          check_venv, check_index, check_csv_size, check_hosts, check_hook_health, check_schema, check_old_links)
+          check_venv, check_index, check_csv_size, check_hosts, check_hook_health, check_schema)
 
 
 def cmd_doctor(version=""):

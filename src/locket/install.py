@@ -198,7 +198,7 @@ def embedder_line():
 def caches():
     """Every in-store `.memfind/` cache a release before 0.12 may have written: at each
     store root, in each member of a host store (older layout), and in every registered
-    path. Nothing reads them now; `migrate` names them and `uninstall` removes them."""
+    path. Nothing reads them now; `uninstall` removes them."""
     roots = set(corpora.raw_corpora().values()) | set(trust.registry())
     out = set()
     for r in roots:
