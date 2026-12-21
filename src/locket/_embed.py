@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/embed.py (44cd2a2) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/embed.py (81d1e92) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """embed: the embedder ladder the Panoply's pieces share.
 
 Ranks text by meaning on whatever this machine can serve, in order: ollama as it
@@ -29,6 +29,7 @@ import shutil
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -247,7 +248,8 @@ def _ollama_autostart():
     import shutil
     import subprocess
     exe = shutil.which("ollama")
-    if not exe or not OLLAMA.startswith(("http://127.0.0.1", "http://localhost")):
+    url = urllib.parse.urlsplit(OLLAMA)    # by host, never prefix: 127.0.0.1.example.com is not this machine
+    if not exe or url.scheme != "http" or url.hostname not in ("127.0.0.1", "localhost", "::1"):
         return False
     try:
         subprocess.Popen([exe, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -298,10 +300,7 @@ def _add_venv():
     """Put VENV's site-packages on sys.path, so a system interpreter can import
     onnxruntime and tokenizers. site-packages is version-pinned and a compiled wheel from another
     version will not import. Silent where the venv is absent."""
-    if os.name == "nt":                      # venv layout differs on Windows
-        sp = VENV / "Lib" / "site-packages"
-    else:
-        sp = VENV / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+    sp = VENV / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
     if sp.is_dir() and str(sp) not in sys.path:
         import site
         site.addsitedir(str(sp))
@@ -310,8 +309,8 @@ def _add_venv():
 def venv_mismatch():
     """The Python versions the shared venv was built for, when none is the running one: its
     packages are then invisible here and the in-process rung is silently absent. Empty when the
-    venv is absent, matches, or is a Windows venv, whose layout carries no version."""
-    if os.name == "nt" or not (VENV / "lib").is_dir():
+    venv is absent or matches."""
+    if not (VENV / "lib").is_dir():
         return []
     built = sorted(p.name for p in (VENV / "lib").glob("python3.*")    # never a free-threaded 3.Nt
                    if re.fullmatch(r"python3\.\d+", p.name) and (p / "site-packages").is_dir())

@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/fsio.py (e7aae81) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/fsio.py (2e530f0) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """fsio: whole-file writes and lock files for every Panoply piece.
 
 `write_json` replaces a file whole or not at all and makes the rename durable; `lock_file`
@@ -16,26 +16,33 @@ from pathlib import Path
 
 
 def write_json(p, obj, indent=2):
+    """`obj` as JSON, written as `write_bytes` writes."""
+    return write_bytes(p, (json.dumps(obj, indent=indent, ensure_ascii=False) + "\n").encode("utf-8"))
+
+
+def write_bytes(p, data, mode=None):
     """Whole or not at all: a temporary file of its own beside the target, flushed to the
     disk, renamed over it, so neither a reader nor a second writer sees half a file. A
-    symlinked file keeps its link (the file it points at is replaced) and its mode."""
+    symlinked file keeps its link (the file it points at is replaced). The file keeps its
+    mode, or takes `mode` when given, else what a plain open() would have made."""
     target = Path(os.path.realpath(p))
     target.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        mode = target.stat().st_mode & 0o777
-    except FileNotFoundError:
-        mask = os.umask(0)
-        os.umask(mask)
-        mode = 0o666 & ~mask                # what a plain open() would have made
+    if mode is None:
+        try:
+            mode = target.stat().st_mode & 0o777
+        except FileNotFoundError:
+            mask = os.umask(0)
+            os.umask(mask)
+            mode = 0o666 & ~mask
     fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=target.name + ".", suffix=".tmp")
     try:
         try:
-            f = os.fdopen(fd, "w", encoding="utf-8")
+            f = os.fdopen(fd, "wb")
         except BaseException:
             os.close(fd)
             raise
         with f:
-            f.write(json.dumps(obj, indent=indent, ensure_ascii=False) + "\n")
+            f.write(data)
             f.flush()
             os.fsync(f.fileno())
             if hasattr(fcntl, "F_FULLFSYNC"):   # macOS: fsync alone leaves it in the drive's cache
@@ -97,6 +104,11 @@ def _selftest():
         assert link.is_symlink() and json.loads(real.read_text()) == {"a": 1}
         assert stat.S_IMODE(real.stat().st_mode) == 0o640
         assert not [p for p in d.iterdir() if p.suffix == ".tmp"]
+        raw = d / "raw.bin"
+        write_bytes(raw, b"\xff\x00 not utf-8", mode=0o600)
+        assert raw.read_bytes() == b"\xff\x00 not utf-8" and stat.S_IMODE(raw.stat().st_mode) == 0o600
+        write_bytes(raw, b"again")                  # an existing file keeps its mode
+        assert raw.read_bytes() == b"again" and stat.S_IMODE(raw.stat().st_mode) == 0o600
         victim = d / "victim"
         victim.write_text("keep")
         planted = d / "x.lock"

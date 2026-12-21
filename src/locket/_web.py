@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/web.py (ef9620a) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/web.py (bd78279) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """web: the one HTTP client the Panoply's pieces use, bounded so a hostile or slow server
 cannot hold a piece, redirect it somewhere it was not sent, or walk it into this machine's
 own network.
@@ -135,9 +135,10 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
             raise Redirected(newurl, code, "another origin; fetch that URL itself")
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         if new is not None and origin(newurl) != origin(req.full_url):
-            for h in ("Authorization", "Proxy-Authorization", "Cookie"):
-                new.headers.pop(h, None)
-                new.unredirected_hdrs.pop(h, None)
+            # Request stores a name capitalize()d ("Proxy-authorization"), so match by lower case
+            for hdrs in (new.headers, new.unredirected_hdrs):
+                for h in [h for h in hdrs if h.lower() in ("authorization", "proxy-authorization", "cookie")]:
+                    del hdrs[h]
         return new
 
 
@@ -177,11 +178,12 @@ if hasattr(os, "register_at_fork"):
 def _cut(sock: Optional[socket.socket]) -> None:
     """Shut `sock` down under any read blocked in it. socket.socket's own shutdown, because
     SSLSocket's drops its TLS state under a read another thread is blocked in."""
-    if sock is None or sock.fileno() == -1:      # collected, closed, or detached by a TLS wrap
+    if sock is None:                              # collected
         return
     try:
         socket.socket.shutdown(sock, socket.SHUT_RDWR)
-    # the watcher serves every later deadline, so one bad cut must not end it
+    # closed or detached by a TLS wrap raises OSError (EBADF); and the watcher serves every
+    # later deadline, so one bad cut must not end it
     except Exception:  # noqa: BLE001
         pass
 
@@ -352,6 +354,7 @@ def _selftest() -> None:
     from unittest import mock
 
     seen: list = []
+    creds: list = []
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a: Any) -> None:
@@ -359,6 +362,7 @@ def _selftest() -> None:
 
         def do_GET(self) -> None:
             seen.append((self.path, self.headers.get("Authorization")))
+            creds.append((self.headers.get("Proxy-Authorization"), self.headers.get("Cookie")))
             if self.path == "/same":
                 self.send_response(302); self.send_header("Location", "/end"); self.end_headers()
             elif self.path == "/away":
@@ -393,9 +397,11 @@ def _selftest() -> None:
         req = urllib.request.Request(base + "/same", headers={"Authorization": "Bearer s"})
         assert read(open_url(req, 5, follow="same-origin"), 100) == b"xxx"
         assert seen[-1] == ("/end", "Bearer s"), seen   # same origin: the same server
-        req = urllib.request.Request(base + "/away", headers={"Authorization": "Bearer s"})
+        req = urllib.request.Request(base + "/away", headers={"Authorization": "Bearer s", "Proxy-Authorization": "Basic p",
+                                                             "Cookie": "c=1"})
         assert read(open_url(req, 5, follow="any"), 100) == b"xxx"
         assert seen[-1] == ("/end", None), seen        # another origin: the key stays behind
+        assert creds[-1] == (None, None), creds         # and so do the proxy key and the cookie
         for follow in (None, "same-origin"):
             try:
                 open_url(base + "/away", 5, follow=follow)

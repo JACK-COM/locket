@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/guard.py (ca7ec6c) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/guard.py (2e530f0) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """guard: the checks every Panoply piece makes before text reaches a terminal or a setting
 turns a passive file active.
 
@@ -62,7 +62,7 @@ def person_confirms(question: str, details: List[str], act: str) -> bool:
     sys.stderr.flush()
     try:
         return sys.stdin.readline().strip() == "yes"
-    except (EOFError, OSError):
+    except OSError:                       # readline returns "" at end of input; a dead fd 0 raises
         return False
 
 
@@ -79,7 +79,7 @@ def is_loopback(url: str) -> bool:
 
 
 def _public(ip: str) -> bool:
-    a = ipaddress.ip_address(ip.split("%", 1)[0])
+    a = ipaddress.ip_address(ip)          # a scope id ("fe80::1%en0") parses since 3.9
     if isinstance(a, ipaddress.IPv6Address):
         if a.ipv4_mapped:
             a = a.ipv4_mapped
