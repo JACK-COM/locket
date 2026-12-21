@@ -1,4 +1,5 @@
 """Hook health: a run the host kills is counted, and nothing is lost under contention."""
+import fcntl
 import os
 import sys
 import time
@@ -59,15 +60,11 @@ def _hook_health_body(d):
     dead = marks / health._marker_name("bashguard", 2 ** 22 + 7, time.time_ns() - 10 ** 12)
     dead.write_text("{}")
     with open(d / ".lock", "a+") as held:
-        try:
-            import fcntl
-            fcntl.flock(held, fcntl.LOCK_EX)
-            t0 = time.monotonic()
-            health._fold_dead_markers(now=time.time() + stale + 1)
-            assert time.monotonic() - t0 < 2, "a held lock made the fold wait"
-            assert dead.exists(), "a marker was removed although its count could not land"
-        except ImportError:
-            pass
+        fcntl.flock(held, fcntl.LOCK_EX)
+        t0 = time.monotonic()
+        health._fold_dead_markers(now=time.time() + stale + 1)
+        assert time.monotonic() - t0 < 2, "a held lock made the fold wait"
+        assert dead.exists(), "a marker was removed although its count could not land"
     health._fold_dead_markers(now=time.time() + stale + 1)
     assert not dead.exists() and health.health_report()[0]["verbs"]["bashguard"]["killed"] == 1
     # A claim or a temp a dead writer left is reclaimed or removed, never kept forever.
@@ -120,13 +117,9 @@ def _hook_health_body(d):
     dead = marks / health._marker_name("hook", 2 ** 22 + 9, time.time_ns() - 10 ** 12)
     dead.write_text("{}")
     with open(d / ".lock", "a+") as held:
-        try:
-            import fcntl
-            fcntl.flock(held, fcntl.LOCK_EX)
-            health.health_error("grepassist", "rank", KeyError())
-            assert any("not yet counted" in p for p in health.health_report()[1]), "a pending abandoned run read clean"
-        except ImportError:
-            pass
+        fcntl.flock(held, fcntl.LOCK_EX)
+        health.health_error("grepassist", "rank", KeyError())
+        assert any("not yet counted" in p for p in health.health_report()[1]), "a pending abandoned run read clean"
     rec, problems = health.health_report()
     assert rec["verbs"]["grepassist"]["errors"] == 1 and rec["verbs"]["hook"]["killed"] == 1, rec
     assert any("KeyError in rank" in p for p in problems), problems

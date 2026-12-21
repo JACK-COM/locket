@@ -18,8 +18,7 @@ means asked in ANY conversation since the last restart; MCP hands the server no
 conversation identity, so this is disclosed rather than fixed.
 
 The standard library plus numpy, which memfind's ranking needs. Framing is newline-delimited JSON on
-stdin/stdout, written through the binary buffers so Windows never turns a `\\n`
-into `\\r\\n` and breaks the frame.
+stdin/stdout, written through the binary buffers.
 
     locket_mcp.py            serve on stdio (what the client config runs)
 """

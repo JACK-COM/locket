@@ -13,4 +13,6 @@ def run():
     per-store loop here, over corpora.raw_corpora() so joined stores are reached too."""
     for step in MACHINE:
         step()
+    if not MACHINE:
+        print("migrate: nothing pending")
     return 0
