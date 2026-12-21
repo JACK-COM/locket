@@ -30,25 +30,23 @@ def _hook_health_body(d):
     assert not ls(), "a finished hook leaves a marker behind"
     assert health.health_report() == (None, []), "a clean run wrote counters"
     # A run the host kills never reaches its exit: its marker is the only trace. Killed for
-    # real, so the test is the mechanism and not a model of it. POSIX only: elsewhere a dead
-    # run is known by age alone.
-    if os.name == "posix":
-        prog = (f"import sys, time; sys.path.insert(0, {str(SRC)!r}); import memscan, claims, corpora, corpus, fsio, gate, health, manifest, trust\n"
-                "with health.HookRun('grepassist'):\n    print('in', flush=True); time.sleep(60)\n")
-        child = subprocess.Popen([sys.executable, "-c", prog], stdout=subprocess.PIPE, text=True)
-        assert child.stdout.readline().strip() == "in"
-        child.send_signal(signal.SIGKILL)
-        child.wait()
-        child.stdout.close()
-        assert len(ls()) == 1, "a killed run left no marker"
-        rec, problems = health.health_report()         # the report folds: no later hook run needed
-        assert rec["verbs"]["grepassist"]["killed"] == 1 and len(problems) == 1, rec
-        assert not ls(), "the killed run's marker was not folded"
-        assert "?" not in problems[0].split("(last ")[1][:4], problems
+    # real, so the test is the mechanism and not a model of it.
+    prog = (f"import sys, time; sys.path.insert(0, {str(SRC)!r}); import memscan, claims, corpora, corpus, fsio, gate, health, manifest, trust\n"
+            "with health.HookRun('grepassist'):\n    print('in', flush=True); time.sleep(60)\n")
+    child = subprocess.Popen([sys.executable, "-c", prog], stdout=subprocess.PIPE, text=True)
+    assert child.stdout.readline().strip() == "in"
+    child.send_signal(signal.SIGKILL)
+    child.wait()
+    child.stdout.close()
+    assert len(ls()) == 1, "a killed run left no marker"
+    rec, problems = health.health_report()         # the report folds: no later hook run needed
+    assert rec["verbs"]["grepassist"]["killed"] == 1 and len(problems) == 1, rec
+    assert not ls(), "the killed run's marker was not folded"
+    assert "?" not in problems[0].split("(last ")[1][:4], problems
     health.health_ack()
     # A live run is never folded early, and a clock stepped back reads as young; past the
     # stale age it folds whoever holds it, which covers a reused PID.
-    stale = health.HEALTH_STALE_POSIX if os.name == "posix" else health.HEALTH_STALE_OTHER
+    stale = health.HEALTH_STALE_POSIX
     live = marks / health._marker_name("hook", os.getpid(), time.time_ns())
     live.write_text("{}")
     health._fold_dead_markers(now=time.time() - 3600)

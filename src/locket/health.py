@@ -4,10 +4,10 @@ instead of passing silently.
 """
 import json
 import os
-import sys
 import time
 from pathlib import Path
 
+import _fsio
 import fsio
 import paths
 
@@ -27,9 +27,6 @@ HEALTH_MARKER_CAP = 256          # past this the oldest count as abandoned: that
 HEALTH_STALE_POSIX = 3600        # a hook alive this long is past every timeout (doctor caps them at 600 s)
 
 
-HEALTH_STALE_OTHER = 600         # no liveness probe off POSIX, so age alone: past any hook timeout
-
-
 HEALTH_LOCK_WAIT = 0.2           # seconds; a stuck lock holder costs a retry, never a hang
 
 
@@ -42,11 +39,8 @@ def health_dir():
 
 
 def _pid_alive(pid):
-    """Whether a process exists. Off POSIX there is no harmless probe (os.kill there
-    terminates), so the answer is always yes and a marker folds on age alone."""
-    if os.name != "posix":
-        return True
-    if pid <= 0:
+    """Whether a process exists."""
+    if pid <= 0:                            # os.kill(0, 0) probes the caller's own process group
         return False
     try:
         os.kill(pid, 0)
@@ -59,50 +53,6 @@ def _pid_alive(pid):
 
 def utc(t=None):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() if t is None else t))
-
-
-class _HealthLock:
-    """A non-blocking exclusive lock on `<dir>/.lock`, retried for HEALTH_LOCK_WAIT. `held`
-    is False when it could not be taken, and the caller then drops or defers its update:
-    a hook waiting here would be killed by its host and feed the record it guards."""
-
-    def __init__(self, d):
-        self.d, self.fh, self.held = d, None, False
-
-    def __enter__(self):
-        if sys.platform == "win32":
-            import msvcrt
-
-            def take(fh):
-                fh.seek(0)
-                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            try:
-                import fcntl
-            except ImportError:
-                return self                 # no lock primitive: the update is dropped, never run unlocked
-
-            def take(fh):
-                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        try:
-            self.fh = open(self.d / ".lock", "a+")
-        except OSError:
-            return self
-        deadline = time.monotonic() + HEALTH_LOCK_WAIT
-        while True:
-            try:
-                take(self.fh)
-                self.held = True
-                return self
-            except OSError:
-                if time.monotonic() >= deadline:
-                    return self
-                time.sleep(0.01)
-
-    def __exit__(self, *exc):
-        if self.fh is not None:
-            self.fh.close()                 # closing releases either lock
-        return False
 
 
 # What reading and parsing a JSON file can raise: RecursionError for deep nesting, MemoryError for a huge one.
@@ -122,9 +72,9 @@ def _health_update(change, d=None):
     d = health_dir() if d is None else Path(d)
     try:
         d.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with _HealthLock(d) as lock:
-            if not lock.held:
-                return False
+        # a lock held past HEALTH_LOCK_WAIT raises, and the update is dropped below: a hook
+        # waiting here would be killed by its host and feed the record it guards
+        with _fsio.lock_file(d / ".lock", HEALTH_LOCK_WAIT, lambda: TimeoutError("health lock held")):
             f = d / "health.json"
             try:
                 rec = json.loads(f.read_text())
@@ -187,7 +137,7 @@ def _fold_dead_markers(d=None, now=None):
     d = health_dir() if d is None else Path(d)
     marks = d / "inflight"
     now = time.time() if now is None else now
-    stale = HEALTH_STALE_POSIX if os.name == "posix" else HEALTH_STALE_OTHER
+    stale = HEALTH_STALE_POSIX
     try:
         names = sorted(os.listdir(marks))
     except OSError:

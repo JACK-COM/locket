@@ -39,7 +39,7 @@ which a markdown-only index cannot see at all.
 Falls back with a clear message when ollama is not running; it is never a
 dependency of anything that must succeed.
 """
-import sys, os, json, math, time, types
+import fcntl, sys, os, json, math, time, types
 from typing import Optional
 from pathlib import Path
 
@@ -187,40 +187,17 @@ class _BuildLock:
         except (OSError, RuntimeError) as e:
             return self._unlocked(e)
         try:
-            if sys.platform == "win32":
-                import errno
-                import msvcrt
-                while True:
-                    try:
-                        self.fh.seek(0)
-                        msvcrt.locking(self.fh.fileno(), msvcrt.LK_LOCK, 1)   # tries for 10 s, then EDEADLOCK
-                        return self
-                    except OSError as e:
-                        if e.errno != errno.EDEADLOCK:
-                            return self._unlocked(e)
-            try:
-                import fcntl
-            except ImportError:
-                return self._unlocked("no fcntl")
-            try:
-                fcntl.flock(self.fh, fcntl.LOCK_EX)
-            except OSError as e:
-                return self._unlocked(e)
-            return self
+            fcntl.flock(self.fh, fcntl.LOCK_EX)
+        except OSError as e:
+            return self._unlocked(e)
         except BaseException:
             self.fh.close()                 # interrupted while waiting: __exit__ will not run
             raise
+        return self
 
     def __exit__(self, *exc):
         if self.fh is not None:
-            if sys.platform == "win32":     # Windows may release a lock at close only lazily
-                import msvcrt
-                try:
-                    self.fh.seek(0)
-                    msvcrt.locking(self.fh.fileno(), msvcrt.LK_UNLCK, 1)
-                except OSError:
-                    pass
-            self.fh.close()                 # closing releases the POSIX lock
+            self.fh.close()                 # closing releases the lock
         return False
 
 
