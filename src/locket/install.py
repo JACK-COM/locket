@@ -25,7 +25,6 @@ BIN = Path(os.environ.get("LOCKET_BIN", str(Path.home() / ".local" / "bin")))
 # packaged install registers hooks and the Desktop server through the command, whose
 # path survives an upgrade, and leaves the link in BIN to the package manager.
 PACKAGED = os.environ.get("LOCKET_PACKAGED") == "1"
-LINKS = ("locket", "memscan", "memfind")      # the last two are older spellings this replaces
 SCRIPTS = ("memscan.py", "memfind.py", "locket.py", "locket_mcp.py", "trigger.py", "usage.py", "configure.py")
 # The hook commands run through locket.py rather than memscan.py: the trigger, and the
 # usage recorder a SessionEnd hook runs.
@@ -165,10 +164,6 @@ def _install_link():
             return 1
     else:
         link.symlink_to(me); print(f"link: {link} -> {me}")
-    for old in LINKS[1:]:                   # the two names this command replaces
-        l = BIN / old
-        if l.is_symlink() and ours(l):
-            l.unlink(); print(f"link: {l} removed (use `locket {'find' if old == 'memfind' else '<mode>'}`)")
     on_path = str(BIN) in os.environ.get("PATH", "").split(os.pathsep)
     if on_path:
         print(f"PATH: yes ({BIN})")
@@ -193,22 +188,6 @@ def embedder_line():
         return f"embedder: {name} ({model})"
     except RuntimeError as e:
         return f"embedder: none ({str(e).splitlines()[0]}); `locket find` will fall back to word overlap"
-
-
-def caches():
-    """Every in-store `.memfind/` cache a release before 0.12 may have written: at each
-    store root, in each member of a host store (older layout), and in every registered
-    path. Nothing reads them now; `uninstall` removes them."""
-    roots = set(corpora.raw_corpora().values()) | set(trust.registry())
-    out = set()
-    for r in roots:
-        if not r.is_dir():
-            continue
-        out.add(r / ".memfind")
-        for d in r.iterdir():
-            if d.is_dir() and not d.name.startswith("."):
-                out.add(d / ".memfind")
-    return sorted(p for p in out if p.is_dir())
 
 
 def _manifests():
@@ -239,7 +218,6 @@ class _Uninstall(NamedTuple):
     ledger: Optional[Path]                  # the usage ledger, kept unless --purge
     shared: Optional[Path]                  # the shared venv, when no other piece is on PATH
     others: list
-    stale: list
     manifests: list
     removals: list
     shown: list
@@ -263,9 +241,10 @@ def cmd_uninstall(argv):
     keep = venv.is_dir() and venv == _embed.VENV and shared != venv
     # the usage ledger holds days no source can give back, so only --purge takes it
     ledger = paths.PATHS.usage_ledger if paths.PATHS.usage_ledger.is_file() and paths.PATHS.usage_ledger.parent == locket_dir and not purge else None
-    u = _Uninstall(links=[BIN / n for n in LINKS if (BIN / n).is_symlink() and ours(BIN / n)],
+    link = BIN / "locket"
+    u = _Uninstall(links=[link] if link.is_symlink() and ours(link) else [],
                    locket_dir=locket_dir, keep=keep, ledger=ledger, shared=shared, others=others,
-                   stale=caches(), manifests=_manifests(), removals=removals,
+                   manifests=_manifests(), removals=removals,
                    shown=[line for r in removals for line in r.shown], purge=purge)
     _show_uninstall(u)
     if dry:
@@ -296,14 +275,12 @@ def _show_uninstall(u):
         print(f"  directory {u.locket_dir}  (registry, schema, settings{f'; {stays} stays' if stays else ''})")
     if u.shared:
         print(f"  directory {u.shared}  (the embedder venv and its model; no other Panoply piece is on PATH)")
-    for c in u.stale:
-        print(f"  cache     {c}")
     if u.purge:
         for m in u.manifests:
             print(f"  manifest  {m}")
     for kind, what in u.shown:
         print(f"  {kind:<9} {what}")
-    if not any((u.links, u.locket_dir.is_dir(), u.shared, u.stale, u.shown, u.purge and u.manifests)):
+    if not any((u.links, u.locket_dir.is_dir(), u.shared, u.shown, u.purge and u.manifests)):
         print("  nothing; Locket is not installed here")
 
 
@@ -322,8 +299,6 @@ def _remove_install(u):
         shutil.rmtree(u.shared); print(f"removed {u.shared}")
         with contextlib.suppress(OSError):
             u.shared.parent.rmdir()         # ~/.panoply, once nothing else is in it
-    for c in u.stale:
-        shutil.rmtree(c, ignore_errors=True); print(f"removed {c}")
     if u.purge:
         for m in u.manifests:
             m.unlink(); print(f"removed {m}")

@@ -648,8 +648,7 @@ REFERENCE CSVs
 THE INDEX
   The index lives in `~/.locket/cache/<digest of the store's path>/`, outside
   the corpus. It rebuilds itself on every query, per changed file. The manifest
-  is the only thing this tool writes inside a corpus. Nothing reads an index
-  from before 0.12 in `<corpus>/.memfind/`; `locket uninstall` removes them.
+  is the only thing this tool writes inside a corpus.
 
 READING THE OUTPUT
   Pass -n 15 on a corpus of a few hundred files. Ranking quality does not decay

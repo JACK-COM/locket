@@ -157,9 +157,6 @@ def _init_joined(d, m, parent, name, ledgers, index, confirm):
     if ledgers is not None and scaffold_ledgers(d, ledgers):
         return 1
     top = corpora.top_of(d)
-    stale = d / ".memfind"
-    if stale.is_dir():
-        print(f"index: {stale} is no longer read; delete it")
     n, rows = len(corpus.md_files(top)), len(corpus.csv_rows(top))
     print(f"corpus: {top}  {n} files" + (f" + {rows} csv rows" if rows else "")
           + f"  [{len(corpora.roots_of(top)) - 1} joined]")

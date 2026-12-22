@@ -307,10 +307,9 @@ def _own_walk(root: Optional[Path], m: Optional[dict] = None) -> tuple[Optional[
                else hosts.members_of(root))
     val = m.get("excluded_dirs")
     excluded = {str(x) for x in val} if isinstance(val, list) else set(hosts.EXCLUDED_DIRS)
-    excluded.add(".memfind")                  # the cache is never prose, whatever the manifest says
     excluded |= hosts.excluded_of(root)
-    excluded.update({"backups", "backup"})    # nor is a backup, which forks by design
-    excluded |= hosts.DEPENDENCY_DIRS               # nor a dependency or build tree, whatever the manifest says
+    excluded.update({"backups", "backup"})    # a backup forks by design, whatever the manifest says
+    excluded |= hosts.DEPENDENCY_DIRS               # and a dependency or build tree is never prose
     return members, excluded
 
 

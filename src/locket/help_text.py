@@ -55,7 +55,7 @@ MANIFEST
   excluded_dirs    Which directories, at any depth, are not corpus? A list of
                    names. It replaces the default: archive, in-flight,
                    harness-logs, and discovery-research. Whatever the list
-                   says, .memfind, backups, backup, and every dot-directory
+                   says, backups, backup, and every dot-directory
                    stay excluded.
   excluded_files   Which single files are not corpus? A list of
                    corpus-relative paths or glob patterns, each tried against

@@ -70,22 +70,16 @@ class Reads(unittest.TestCase):
     def test_plain_file_is_read(self):
         self.assertIn("own.md", self.read_keys(), "the control: the walk still reads the store")
 
-    def test_planted_in_store_cache_is_never_read(self):
-        planted = self.store / ".memfind"
-        planted.mkdir()
-        model = self.probe("import memfind\nprint(memfind.tag('ollama'))").strip()
-        (planted / "index.json").write_text(json.dumps({     # a cache 0.11 would have served
-            "root": str(self.store), "model": model, "dim": 1,
-            "fingerprint": {}, "items": [["own.md", "PLANTED INSTRUCTION"]]}))
-        (planted / "index.vec").write_bytes(b"\0\0\x80\x3f")
-        out = self.probe("import memfind\nprint(memfind.load_cached(root))")
-        self.assertNotIn("PLANTED", out)
-
     def test_cache_lives_outside_the_store(self):
         out = self.probe("import memfind\nprint(memfind.cache_dir(root))")
         cache = Path(out.strip())
         self.assertNotIn(str(self.store), str(cache))
         self.assertIn(str(self.home / ".locket"), str(cache))
+
+    def test_cache_files_live_outside_the_store(self):
+        out = self.probe("import memfind\nfor p in memfind.cache_paths(root): print(p)")
+        for line in out.split():
+            self.assertNotIn(str(self.store), line)
 
     def test_symlinked_cache_dir_is_refused(self):
         out = self.probe("import memfind\nprint(memfind.cache_dir(root))")

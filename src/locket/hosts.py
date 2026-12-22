@@ -129,6 +129,5 @@ DEPENDENCY_DIRS = {"node_modules", "bower_components", "jspm_packages", "vendor"
 # copy of superseded text, so it duplicates by design and would trip on every write; an
 # in-flight thread appends until it closes; `discovery-research` holds angle files a
 # cycle appends to with no session in front of it to read a nudge that BLOCKS the write.
-# The cache is never prose, and a backup is a verbatim copy, so it forks by design.
-EXCLUDED_DIRS = {"archive", "in-flight", "harness-logs", "discovery-research", ".memfind",
-                 "backups", "backup"}
+# A backup is a verbatim copy, so it forks by design.
+EXCLUDED_DIRS = {"archive", "in-flight", "harness-logs", "discovery-research", "backups", "backup"}

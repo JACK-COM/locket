@@ -59,15 +59,6 @@ class Uninstall(Scratch):
         self.assertEqual(rc, 0, out)
         self.assertFalse(self.link.is_symlink(), out)
 
-    def test_a_yes_removes_a_cache_left_inside_a_store(self):
-        self.trust(self.clone)
-        cache = self.clone / ".memfind"
-        cache.mkdir()
-        (cache / "index.json").write_text("{}")
-        r = self.run_locket("uninstall", "--yes")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertFalse(cache.exists(), r.stdout)
-
 
 if __name__ == "__main__":
     unittest.main()

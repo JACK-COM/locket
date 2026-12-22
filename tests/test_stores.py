@@ -131,7 +131,7 @@ class Stores(StoreCase):
             "a manifest REPLACES the excluded set; `archive` is ours, not theirs"
         s = corpora.settings(store)
         assert s["ledger_surfaces"] == {"LOG.md"} and "INBOX.md" in s["append_surfaces"], s
-        assert ".memfind" in s["excluded_dirs"], "the cache dir is excluded whatever the manifest says"
+        assert "backups" in s["excluded_dirs"], "a backup is excluded whatever the manifest says"
         assert [r for r, _ in cites.code_roots(store)] == [d], "declared code roots win outright"
         assert corpus.md_files(store) == [store / "LOG.md", store / "facts.md"], corpus.md_files(store)
         assert bashguard.bash_write_decision("cat > LOG.md", str(store)) == (None, False), \
