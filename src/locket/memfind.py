@@ -70,22 +70,20 @@ tag = _embed.tag
 resolve_backend = _embed.resolve_backend
 embed = _embed.embed
 settings = _embed.settings
-_EMBED_SETTINGS = set(_embed.SETTINGS) | {"LOCKET_VENV"}    # LOCKET_VENV: the older name of VENV
 
 
 def __getattr__(name):
     """Read an embed setting through memfind (`memfind.MODEL`), always the live value."""
-    if name in _EMBED_SETTINGS:
-        return getattr(_embed, "VENV" if name == "LOCKET_VENV" else name)
+    if name in _embed.SETTINGS:
+        return getattr(_embed, name)
     raise AttributeError(f"module 'memfind' has no attribute {name!r}")
 
 
 class _Module(types.ModuleType):
     def __setattr__(self, name, value):
-        if name in _EMBED_SETTINGS:
-            key = "VENV" if name == "LOCKET_VENV" else name
+        if name in _embed.SETTINGS:
             raise AttributeError(f"memfind.{name} is an embed setting; set it with "
-                                 f"`with memfind.settings({key}=...)`, which reaches the embedder")
+                                 f"`with memfind.settings({name}=...)`, which reaches the embedder")
         super().__setattr__(name, value)
 
 

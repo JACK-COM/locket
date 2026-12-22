@@ -287,7 +287,7 @@ def parser():
                    help="the virtualenv holding onnxruntime (1.23 or later) and tokenizers for the "
                         "in-process rung; the model downloads into it on first use, about 314 MB. "
                         "The default is ~/.panoply/venv, shared by every Panoply piece. `default` "
-                        "removes the setting. PANOPLY_VENV, then LOCKET_VENV, override it.")
+                        "removes the setting. PANOPLY_VENV overrides it.")
     e.add_argument("--global", dest="shared", action="store_true",
                    help="write the top-level settings every Panoply piece shares, instead of Locket's "
                         "own; a piece that sets the same key for itself keeps its own value, and the "

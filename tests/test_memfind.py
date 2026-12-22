@@ -72,7 +72,7 @@ def _ranked():
         assert "settings(" in str(e), e
     with mf.settings(TIMEOUT=7):
         assert sys.modules[mf.__name__].TIMEOUT == 7 == _embed.TIMEOUT, "a setting read through memfind is stale"
-    for name in mf._EMBED_SETTINGS:           # every refusal names a call that works
+    for name in _embed.SETTINGS:           # every refusal names a call that works
         try:
             setattr(sys.modules[mf.__name__], name, None)
         except AttributeError as e:

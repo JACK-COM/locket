@@ -15,7 +15,7 @@ the file. One change reaches all of them.
 
 Each setting resolves in this order; first found wins:
   1. an environment variable (MEMFIND_MODEL, OLLAMA_HOST, MEMFIND_NO_AUTOSTART=1,
-     PANOPLY_VENV, or LOCKET_VENV), for one shell or one test;
+     or PANOPLY_VENV), for one shell or one test;
   2. Locket's own section;
   3. the top level;
   4. the shipped default.

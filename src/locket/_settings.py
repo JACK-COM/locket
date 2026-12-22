@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/settings.py (3b97a5d) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/settings.py (2031ce9) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """settings: the Panoply's one settings file, ~/.panoply/config.json.
 
 Holds the settings two or more pieces share at the top level, and each piece's overrides
@@ -56,7 +56,7 @@ SECTIONS = {
                           "Default: true. MEMFIND_NO_AUTOSTART=1 turns it off."},
             "venv": {"type": "string", "description": "An absolute path to the virtualenv holding onnxruntime "
                      "and tokenizers for the in-process rung. Default: ~/.panoply/venv, or an older "
-                     "~/.locket/venv. Overridden by PANOPLY_VENV, then LOCKET_VENV."},
+                     "~/.locket/venv. Overridden by PANOPLY_VENV."},
         },
     },
 }

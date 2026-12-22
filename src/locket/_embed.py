@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/embed.py (81d1e92) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/embed.py (2031ce9) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """embed: the embedder ladder the Panoply's pieces share.
 
 Ranks text by meaning on whatever this machine can serve, in order: ollama as it
@@ -95,16 +95,14 @@ AUTOSTART = os.environ.get("MEMFIND_NO_AUTOSTART") != "1"
 BATCH = 64
 TIMEOUT = 600           # a full index build is minutes; callers on a clock lower it
 def _find_venv():
-    """The in-process rung's venv, one per machine and shared by every piece: PANOPLY_VENV, then
-    Locket's older LOCKET_VENV, then whichever of ~/.panoply/venv and ~/.locket/venv
-    exists (a Locket installed before the shared venv made the second), else the first,
-    which is where the setup message tells a user to make it. PEP 668 refuses `pip install`
+    """The in-process rung's venv, one per machine and shared by every piece: PANOPLY_VENV,
+    then whichever of ~/.panoply/venv and ~/.locket/venv exists (a Locket installed before
+    the shared venv made the second), else the first, which is where the setup message tells a user to make it. PEP 668 refuses `pip install`
     into a Homebrew or distro Python, so the extra lives in a venv, and its site-packages
     import only under the Python minor version that made it: every piece's formula
     depends on the same python@3.x, which is what makes sharing it work."""
-    for var in ("PANOPLY_VENV", "LOCKET_VENV"):
-        if os.environ.get(var):
-            return Path(os.environ[var]).expanduser()
+    if os.environ.get("PANOPLY_VENV"):
+        return Path(os.environ["PANOPLY_VENV"]).expanduser()
     home = Path.home()
     for p in (home / ".panoply/venv", home / ".locket/venv"):
         if p.is_dir():
@@ -123,7 +121,7 @@ CONFIG_KEYS = {
     "model": ("MODEL", ("MEMFIND_MODEL",)),
     "ollama_host": ("OLLAMA", ("OLLAMA_HOST",)),
     "autostart": ("AUTOSTART", ("MEMFIND_NO_AUTOSTART",)),
-    "venv": ("VENV", ("PANOPLY_VENV", "LOCKET_VENV")),
+    "venv": ("VENV", ("PANOPLY_VENV",)),
 }
 
 
@@ -183,13 +181,13 @@ VENV_USERS = _pieces_settings.PIECES
 def shared_venv(me):
     """What `<me> uninstall` may do with the shared venv: (path, others). `path` is the
     venv when it exists at a default location, None when there is none or the user named
-    it (PANOPLY_VENV, LOCKET_VENV), which leaves it theirs to remove. `others` are the
+    it (PANOPLY_VENV), which leaves it theirs to remove. `others` are the
     pieces whose command is still on PATH, and any one of them means keep it. PATH is
     probed rather than a list of users kept, because `brew uninstall` runs none of a
     piece's code and such a list would go stale; the miss is a piece on a PATH this
     shell lacks, whose ranking then falls back down the ladder and says so."""
     others = [n for n in VENV_USERS if n != me and shutil.which(n)]
-    named = any(os.environ.get(v) for v in ("PANOPLY_VENV", "LOCKET_VENV"))
+    named = os.environ.get("PANOPLY_VENV")
     home = Path.home()
     ours = VENV in (home / ".panoply/venv", home / ".locket/venv")
     return (VENV if VENV.is_dir() and ours and not named and not others else None), others
