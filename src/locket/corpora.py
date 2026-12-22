@@ -196,11 +196,19 @@ def corpus_for(path: fsio.StrPath) -> Optional[Path]:
     Four shapes qualify: a directory holding a `locket.json` manifest (any host,
     any location), the host stores in `hosts.TABLE`, and Claude Code's
     `~/.claude/projects/<slug>/memory`. A non-markdown path and anything under
-    the corpus's excluded directories return None.
+    the corpus's excluded directories or a dot-directory return None.
+
+    ⚠ Asked of the path as spelt with its `..` collapsed, then of the file it reaches: a
+    link outside the store, or inside a dot-directory, can still land on a corpus file.
     """
-    p = Path(path).expanduser()
-    if not p.is_absolute():
-        p = Path.cwd() / p
+    s = os.path.abspath(os.path.expanduser(path))
+    if len(s) > fsio.PATH_MAX or "\0" in s:       # no file lives there, and realpath raises on a NUL
+        return None
+    return _corpus_at(Path(s)) or _corpus_at(Path(os.path.realpath(os.path.expanduser(path))))
+
+
+def _corpus_at(p: Path) -> Optional[Path]:
+    """`corpus_for` of one absolute path, read as it is spelt."""
     if p.suffix.lower() != ".md":           # MEMORY.MD is MEMORY.md on a case-insensitive disk
         return None
     root = phys_root_of(p.parent)          # membership and exclusion are the physical store's
@@ -209,7 +217,7 @@ def corpus_for(path: fsio.StrPath) -> Optional[Path]:
     if not in_members(root, p):
         return None
     between = {q.name for q in p.parents if root in q.parents}
-    if settings(root)["excluded_dirs"] & between:
+    if settings(root)["excluded_dirs"] & between or any(n.startswith(".") for n in between):
         return None
     if excluded_file(root, p):
         return None

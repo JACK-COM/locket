@@ -253,6 +253,18 @@ class Stores(StoreCase):
             "a backup directory is excluded whatever the manifest says"
         (store / ".hidden").mkdir(); (store / ".hidden" / "h.md").write_text("A hidden note.\n")
         assert store / ".hidden" / "h.md" not in corpus.md_files(store), "dot-directories are never corpus"
+        assert corpora.corpus_for(store / ".hidden" / "h.md") is None, "the write check skips a dot-directory the walk skips"
+        # a path that lands on a corpus file is checked, whatever folder or link it goes through
+        (store / "notes").mkdir(); (store / "archive").mkdir(exist_ok=True)
+        (d / "link").symlink_to(store / "notes"); (store / ".hidden" / "f.md").symlink_to(store / "facts.md")
+        with mock.patch.object(bashguard, "SCRATCH_MARKERS", ()):
+            for spelt in (store / ".hidden/../facts.md", store / "old/../facts.md", store / "archive/../facts.md",
+                          d / "link/../facts.md", store / ".hidden/f.md"):
+                root = corpora.corpus_for(spelt)
+                assert root and root.samefile(store), f"unchecked: {spelt}"      # /var is a link on macOS
+                assert bashguard.bash_write_decision(f"echo x >> {spelt}", str(d))[1], f"a shell write passed: {spelt}"
+        assert corpora.corpus_for(str(store / "facts\0.md")) is None, "a NUL in a path stopped the check"
+        (d / "link").unlink(); shutil.rmtree(store / "notes"); (store / ".hidden" / "f.md").unlink()
         # an index in a member subdirectory points beside itself, not at the root
         (store / "sub").mkdir(); (store / "sub" / "t.md").write_text("A target.\n")
         (store / "sub" / "MEMORY.md").write_text("- [T](t.md) the target\n- [G](gone.md) removed\n")

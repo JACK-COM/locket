@@ -40,6 +40,7 @@ class HostHome(StoreCase):
         assert corpora.corpus_for(home / "CLAUDE.md") == home, "root-level markdown is corpus"
         assert corpora.corpus_for(home / "plugins/p.md") is None, "a non-member directory is host state"
         assert corpora.corpus_for(home / "memory/archive/old.md") is None, "archive stays provenance"
+        assert corpora.corpus_for(home / "memory/archive/../a.md") == home, "a path through archive/.. is unchecked"
         assert corpora.corpus_for(home / "memory/vault/v.md") == home / "memory/vault", "a nested store is its own"
         got = {str(q.relative_to(home)) for q in corpus.md_files(home)}
         assert got == {"CLAUDE.md", "memory/a.md", "rules/r.md"}, got

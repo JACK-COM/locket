@@ -114,7 +114,7 @@ def bash_write_decision(command, cwd, autonomous=False):
 
     def live(q):                             # exempt by ITS corpus's names, not ours
         sets = corpora.settings(corpora.corpus_for(q))
-        return q.name not in sets["append_surfaces"] and "archive" not in q.parts
+        return q.name not in sets["append_surfaces"] and "archive" not in Path(os.path.realpath(q)).parts
     blocking = [q for q in blocking if live(q)]
     opaque = [q for q in opaque if live(q)]
     unlisted = [(w, q) for w, q in unlisted if live(q)]
