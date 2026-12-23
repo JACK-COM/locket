@@ -149,6 +149,40 @@ def replace_atomic(path: StrPath, data: Union[str, bytes], prefix: str, mode: Op
         raise
 
 
+def trim_log(path: Path, cap: int, prefix: str) -> None:
+    """Keep the newest half of `path` by bytes once it passes `cap`. The kept half is
+    written beside the log and renamed over it, so a parallel hook never sees a truncated
+    file; an append racing the rename lands on the old inode and is lost, which a log
+    kept for counts tolerates. The size is read from the open handle, never a separate
+    stat: a rival trim renaming between the two would leave a stale size whose midpoint
+    lies past the end, and an empty file would replace the log."""
+    try:
+        fh = path.open("rb")
+    except FileNotFoundError:
+        return
+    with fh:
+        size = os.fstat(fh.fileno()).st_size
+        if size <= cap:
+            return
+        fh.seek(size // 2)
+        fh.readline()                       # drop the partial row the seek landed in
+        kept = fh.read()
+    replace_atomic(path, kept, prefix)
+
+
+def append_line(path: Path, line: str) -> None:
+    """Append one line to an owner-only log, making its directory if need be. One short
+    write under O_APPEND, so lines from parallel hooks never interleave."""
+    flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY
+    try:
+        fd = os.open(str(path), flags, 0o600)
+    except FileNotFoundError:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(path), flags, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as fh:
+        fh.write(line)
+
+
 @contextlib.contextmanager
 def sqlite_ro(db: StrPath, timeout: float = 1.0) -> Iterator[Any]:
     """A read-only connection to the SQLite file `db`, closed on exit. The path is

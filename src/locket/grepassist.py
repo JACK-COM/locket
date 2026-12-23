@@ -122,24 +122,6 @@ def _grep_args(seg):
 GREPASSIST_LOG_CAP = 1 << 20                # past this the file keeps its newest half
 
 
-def trim_log(path, cap):
-    """Keep the newest half of `path` by bytes once it passes `cap`. The kept half is
-    written beside the log and renamed over it, so a parallel hook never sees a truncated
-    file; an append racing the rename lands on the old inode and is lost, which a
-    diagnostic log tolerates."""
-    try:
-        size = path.stat().st_size
-    except FileNotFoundError:
-        return
-    if size <= cap:
-        return
-    with path.open("rb") as fh:
-        fh.seek(size // 2)
-        fh.readline()                       # drop the partial row the seek landed in
-        kept = fh.read()
-    fsio.replace_atomic(path, kept, ".grepassist-")
-
-
 def log(tool, decision, reason, pattern):
     """Record one grepassist decision and return 0, the hook's exit code.
 
@@ -152,19 +134,11 @@ def log(tool, decision, reason, pattern):
     break the hook, so a failure here is recorded by `health_error` and never raised: a log
     that silently stops would make every later decline unreadable."""
     try:
-        trim_log(paths.PATHS.grepassist_log, GREPASSIST_LOG_CAP)
+        fsio.trim_log(paths.PATHS.grepassist_log, GREPASSIST_LOG_CAP, ".grepassist-")
         clean = re.sub(r"[\r\n\t,\"]+", " ", str(pattern))[:80]
         if clean[:1] in ("=", "+", "-", "@"):
             clean = "'" + clean             # a spreadsheet reads these as a formula
-        row = f"{health.utc()},{tool},{decision},{reason},{clean}\n"
-        flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY
-        try:
-            fd = os.open(str(paths.PATHS.grepassist_log), flags, 0o600)
-        except FileNotFoundError:
-            paths.PATHS.grepassist_log.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(str(paths.PATHS.grepassist_log), flags, 0o600)
-        with os.fdopen(fd, "a", encoding="utf-8") as fh:
-            fh.write(row)                   # one short write: atomic under O_APPEND
+        fsio.append_line(paths.PATHS.grepassist_log, f"{health.utc()},{tool},{decision},{reason},{clean}\n")
     except Exception as e:  # noqa: BLE001  a log row is never worth a failed search; recorded
         health.health_error("grepassist", "log", e)
     return 0

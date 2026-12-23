@@ -12,6 +12,7 @@ from pathlib import Path
 from tests.harness import SRC, StoreCase
 
 import corpora
+import fsio
 import grepassist
 import health
 import manifest
@@ -44,7 +45,7 @@ class GrepAssist(StoreCase):
                 "a failed log write went unrecorded"
             paths.PATHS = real_paths.replace(grepassist_log=logdir / "ga.csv")
             paths.PATHS.grepassist_log.write_text("".join(f"2026-01-01T00:00:00Z,Bash,declined,x,row {i}\n" for i in range(4000)))
-            grepassist.trim_log(paths.PATHS.grepassist_log, 1000)
+            fsio.trim_log(paths.PATHS.grepassist_log, 1000, ".grepassist-")
             kept = paths.PATHS.grepassist_log.read_text().splitlines()
             assert kept and kept[-1].endswith("row 3999") and len(kept) < 4000 and all(r.count(",") == 4 for r in kept), \
                 "a trim must keep whole newest rows"
