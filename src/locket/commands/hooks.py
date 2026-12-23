@@ -129,11 +129,13 @@ def _usage(rest):
 
 
 VERBS = (
-    Verb("trigger", "[check [corpus] | schema]",
+    Verb("trigger", "[check [corpus] | stats [corpus] [--days N] | schema]",
          "when a tool call or prompt matches a row in a store's triggers.json, the tool-boundary hook "
-         "asks the agent the row's question; `check` lints those files, `schema` prints the rows' schema",
+         "asks the agent the row's question; `check` lints those files, `stats` counts each row's fires "
+         "from the hook's log, `schema` prints the rows' schema",
          "locket trigger check                  the rows that can fire from here\n"
          "locket trigger check council          one store's rows\n"
+         "locket trigger stats --days 90        each row's fires, sessions and last fire\n"
          "locket trigger schema                 the JSON Schema a triggers.json row follows\n"
          "locket help trigger                   how rows are written and when they fire",
          run=_trigger, guide=_doc_guide("trigger")),

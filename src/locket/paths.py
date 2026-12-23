@@ -46,6 +46,11 @@ class Paths:
         return self.state / "usage.csv"
 
     @property
+    def trigger_log(self) -> Path:
+        """One JSON line per trigger row fired, newest half kept past its cap."""
+        return self.state / "trigger-fires.jsonl"
+
+    @property
     def schema_file(self) -> Path:
         return self.state / "locket.schema.json"
 

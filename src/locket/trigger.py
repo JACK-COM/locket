@@ -24,19 +24,24 @@ A rows file's cheapness is its failure mode: a nudge the agent has learned to sk
 nudge. So a file holds at most `cap` rows (default 12), and the hook names any beyond it
 instead of running them. A row needs `tools` and `content`, so none fires on a tool name
 alone. A row should also point at the file owning its fact (`owner`), never restate it.
-Nothing detects a row that has stopped firing; read the file against what has bitten since.
+The hook logs each row it fires to `~/.locket/trigger-fires.jsonl` (mode 0600: it holds
+session ids and store paths), and `locket trigger stats` reads it: per row, its fires, the
+sessions it fired in and its last fire, over 30 days or `--days N`. A row with no fire in
+months has stopped earning its place, or its pattern has stopped matching.
 """
 import json
 import os
 import re
 import shlex
 import sys
+import time
 from pathlib import Path
 
 import hosts
 import fsio
 import health
 import manifest
+import paths
 import adapters
 import corpora
 import corpus
@@ -61,9 +66,10 @@ ROW_SCHEMA = {
         "fields": {**_STR_LIST, "description": "Tool-input keys to search; default every top-level string."},
         "unless": {"type": "string", "description": "Regex over the same text that silences the row: the "
                                                     "right form, or a stated decision, is already there."},
-        "unless_transcript": {"type": "string", "description": "Regex that silences the row for the rest of "
-                                                               "the session once it appears in the transcript "
-                                                               "(on Hermes, in a stored message or tool call)."},
+        "unless_transcript": {"type": "string", "description": "Regex that silences the row once it appears in "
+                                                               "the caller's own transcript, a subagent's rather "
+                                                               "than its parent's (on Hermes, in a stored message "
+                                                               "or tool call)."},
         "ignorecase": {"type": "boolean", "description": "Match `content` without case."},
         "block": {"type": "boolean", "description": "Refuse the tool call (exit 2) rather than add context; "
                                                    "the question must name the escape hatch. Ignored on a prompt. "
@@ -184,11 +190,34 @@ def _transcript_has(path, pattern):
         return False
 
 
+def _own_transcript(payload):
+    """The transcript of whoever made the call. Claude Code hands a subagent's hook the
+    parent's `transcript_path` plus the subagent's `agent_id`, and keeps the subagent's own
+    transcript at `<parent without .jsonl>/subagents/agent-<agent_id>.jsonl`, or one level
+    down under `subagents/workflows/<run>/` for a workflow's agent. Reading the parent there
+    would let a skill the parent loaded silence the row in a subagent that never loaded it.
+    A missing subagent file reads as "not yet", so the row fires: a fork, whose transcript
+    points at the parent's context rather than copying it, hears a row again for that reason."""
+    path, agent = payload["transcript_path"], payload.get("agent_id")
+    if not (isinstance(path, str) and isinstance(agent, str) and agent):
+        return path
+    base = Path(path).with_suffix("") / "subagents"
+    name = f"agent-{agent}.jsonl"
+    own = base / name
+    try:
+        if not own.exists() and (base / "workflows").is_dir():
+            # the name is joined, never globbed, so an id is never read as a pattern
+            own = next((d / name for d in (base / "workflows").iterdir() if (d / name).is_file()), own)
+    except OSError:
+        pass                # an unreadable folder leaves the flat path, which reads as "not yet"
+    return str(own)
+
+
 def _seen(payload, host, pattern):
     """Whether this session already carries `pattern`: its transcript where the host hands
     one, else whichever record the sending host keeps."""
     if payload.get("transcript_path"):
-        return _transcript_has(payload["transcript_path"], pattern)
+        return _transcript_has(_own_transcript(payload), pattern)
     return adapters.sender(payload).seen(payload, host, pattern)
 
 
@@ -317,8 +346,9 @@ def _changed_message(root, files, refusing=True):
     return msg
 
 
-def fire(payload, host=None):
-    """(message, block) for a hook payload from either host; message is "" when nothing fired."""
+def fire(payload, host=None, fired=None):
+    """(message, block) for a hook payload from either host; message is "" when nothing fired.
+    Each row that fires is appended to `fired`, when given, as (store root, row id)."""
     payload = _host_payload(payload)
     if host is None:
         host = adapters.sender(payload).home()
@@ -370,12 +400,36 @@ def fire(payload, host=None):
             if row.get("pointer"):
                 line += f"\n  -> {fsio.relay(row['pointer'], 300)}"
             parts.append(line)
+            if fired is not None:
+                fired.append((root, row.get("id", "trigger")))
             block |= bool(row.get("block")) and event != "UserPromptSubmit"
         if len(rows) > cap:
             parts.append(f"[over-cap] {_show(path)} holds {len(rows)} rows and runs {cap}; these are not "
                          f"running: {fsio.relay(', '.join(str(r.get('id', '?')) for r in rows[cap:]), 400)}. Argue one out or "
                          f"raise `cap` deliberately.")
     return "\n".join(parts), block
+
+
+TRIGGER_LOG_CAP = 8 << 20      # past this the log keeps its newest half; at 1,000 fires a month,
+                                # about 200 bytes each, the kept half holds well over 90 days
+
+
+def log_fires(payload, fired):
+    """Append one JSON line per fired row to `paths.PATHS.trigger_log`, the record
+    `locket trigger stats` reads: a transcript says a row spoke only while Claude Code keeps
+    the transcript, 30 days. Only the hook logs, never `fire`, so a test or a probe calling
+    `fire` adds nothing. A failure is recorded by `health_error` and never raised: a row's
+    advice is worth more than its count."""
+    try:
+        log = paths.PATHS.trigger_log
+        fsio.trim_log(log, TRIGGER_LOG_CAP, ".trigger-fires-")
+        common = {"t": health.utc(), "event": payload.get("hook_event_name") or "PreToolUse",
+                  "tool": payload.get("tool_name") or "", "session": payload.get("session_id") or "",
+                  "agent": payload.get("agent_id") or ""}
+        fsio.append_line(log, "".join(json.dumps({**common, "store": str(root), "row": str(row)}) + "\n"
+                                      for root, row in fired))
+    except Exception as e:  # noqa: BLE001  a count is never worth a lost row; recorded
+        health.health_error("trigger", "log", e)
 
 
 def hook(stdin=None, host=None):
@@ -389,7 +443,10 @@ def hook(stdin=None, host=None):
             if not isinstance(payload, dict):
                 return 0
             payload = _host_payload(payload)
-            message, block = fire(payload, host)
+            fired: list[tuple[Path, str]] = []
+            message, block = fire(payload, host, fired)
+            if fired:
+                log_fires(payload, fired)
         except Exception as e:  # noqa: BLE001  a guardrail must never break the host's call; recorded
             health.health_error("trigger", "fire", e)
             return 0
@@ -433,23 +490,32 @@ def findings(root):
     return out
 
 
-def check(argv):
-    """`locket trigger check [corpus]`: lint the rows files that can fire from here, or one store's."""
-    if argv:
-        root = corpus.resolve(argv[0])
+def _named_roots(name):
+    """The stores `check` and `stats` read: `name`'s alone, else every store that can fire
+    from here and each host's own. None, with the reason printed, for an unknown or
+    untrusted store."""
+    if name:
+        root = corpus.resolve(name)
         if root is None:
-            return 1
+            return None
         if not trust.trusted(root):
             print(f"{root} is not trusted, so its rows file is not read; a person trusts it with  "
                   f"locket trust {root}", file=sys.stderr)
-            return 1
-        roots = [root]
-    else:
-        roots = stores_for(os.getcwd())
-        for h in adapters.HOSTS:           # every other host's own store, after this one's
-            other = h.home()
-            if other.is_dir() and other not in roots:
-                roots.insert(1, other)
+            return None
+        return [root]
+    roots = stores_for(os.getcwd())
+    for h in adapters.HOSTS:               # every other host's own store, after this one's
+        other = h.home()
+        if other.is_dir() and other not in roots:
+            roots.insert(1, other)
+    return roots
+
+
+def check(argv):
+    """`locket trigger check [corpus]`: lint the rows files that can fire from here, or one store's."""
+    roots = _named_roots(argv[0] if argv else None)
+    if roots is None:
+        return 1
     problems, files = [], 0
     for root in roots:
         path = rows_file(root)
@@ -457,7 +523,7 @@ def check(argv):
             files += 1
             try:
                 n = str(len(load(path).get("rows") or []))
-            except (OSError, ValueError, AttributeError):
+            except (OSError, ValueError, AttributeError, TypeError):
                 n = "?"
             print(f"{_show(path)}: {n} rows")
         problems += findings(root)
@@ -468,14 +534,111 @@ def check(argv):
     return 1 if problems else 0
 
 
+def read_fires(log, since):
+    """(lines at or after `since`, the log's first timestamp, malformed line count) from the
+    fire log; a missing log reads as empty, and an unreadable one as empty with count -1."""
+    kept: list[dict] = []
+    first: "str | None" = None
+    bad = 0
+    try:
+        text = log.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return kept, first, bad
+    except OSError as e:
+        print(f"{_show(log)} is unreadable ({e.strerror}); its fires are not counted.", file=sys.stderr)
+        return kept, first, -1
+    for line in text.splitlines():
+        try:
+            rec = json.loads(line)
+            t = rec["t"]
+            if not isinstance(t, str):
+                raise ValueError(t)
+        except (ValueError, KeyError, TypeError):
+            bad += 1
+            continue
+        first = t if first is None else min(first, t)
+        if t >= since:
+            kept.append(rec)
+    return kept, first, bad
+
+
+def stats(argv):
+    """`locket trigger stats [corpus] [--days N]`: per row, how often it fired, in how many
+    sessions, and when last, from the log the hook writes. A fire is a row speaking, never a
+    row obeyed. `per agent` divides fires by the agents that heard them, a session and each of
+    its subagents counting apart, since each reads its own transcript: a row meant to go quiet
+    once its skill loads that fires several times per agent has an `unless_transcript` missing
+    how agents load it, or keeps losing the load to compaction. On Hermes a row that does
+    not block refuses the call once and fires again on the retry, so it counts twice."""
+    days, rest = 30, []
+    it = iter(argv)
+    for a in it:
+        if a == "--days":
+            try:
+                days = int(next(it))
+            except (StopIteration, ValueError):
+                days = 0
+            if not 1 <= days <= 36500:
+                print("usage: locket trigger stats [corpus] [--days N], N a whole number of days",
+                      file=sys.stderr)
+                return 1
+        else:
+            rest.append(a)
+    roots = _named_roots(rest[0] if rest else None)
+    if roots is None:
+        return 1
+    since = health.utc(time.time() - days * 86400)
+    log = paths.PATHS.trigger_log
+    lines, first, bad = read_fires(log, since)
+    for root in roots:
+        path = rows_file(root)
+        if not path.is_file():
+            continue
+        try:
+            data = load(path)
+            ids = [str(r.get("id", "trigger")) for r in data.get("rows") or [] if isinstance(r, dict)]
+            cap = _cap(data)
+        except (OSError, ValueError, TypeError):
+            print(f"{_show(path)}: unreadable; `locket trigger check` names why")
+            continue
+        # the same store however its path was spelled when the hook logged it (a symlink, a case)
+        ours = {s for s in {r.get("store") for r in lines} if isinstance(s, str) and fsio.same(s, root)}
+        mine = [r for r in lines if r.get("store") in ours]
+        print(_show(path))
+        print(f"  {'fires':>6} {'sessions':>8} {'per agent':>9}  {'last':<10}  row")
+        for rid in ids + sorted({str(r.get("row")) for r in mine} - set(ids)):
+            hits = [r for r in mine if str(r.get("row")) == rid]
+            sessions = {r.get("session") for r in hits}
+            agents = {(r.get("session"), r.get("agent")) for r in hits}
+            last = max((r["t"] for r in hits), default="-")[:10]
+            per = f"{len(hits) / len(agents):.1f}" if hits else "-"
+            note = ("  (no longer in the file)" if rid not in ids
+                    else "  (over the cap, not running)" if ids.index(rid) >= cap else "")
+            print(f"  {len(hits):>6} {len(sessions):>8} {per:>9}  {last:<10}  "
+                  f"{fsio.relay(rid, 60)}{note}")
+    if bad < 0:
+        print(f"{_show(log)} could not be read, so every count above is zero.")
+    elif first is None:
+        print(f"No fire logged yet in {_show(log)}.")
+    elif first > since:
+        print(f"Over {days} days, but {_show(log)} reaches back only to {first[:10]}.")
+    else:
+        print(f"Over {days} days, from {since[:10]}.")
+    if bad > 0:
+        print(f"{bad} malformed line(s) in {_show(log)} skipped.")
+    return 0
+
+
 def main(argv):
     if argv[:1] == ["check"]:
         return check(argv[1:])
+    if argv[:1] == ["stats"]:
+        return stats(argv[1:])
     if argv[:1] == ["schema"]:
         print(json.dumps(SCHEMA, indent=2))
         return 0
     if argv or sys.stdin.isatty():
-        print("usage: locket trigger [check [corpus] | schema]; with no argument it is the hook, "
+        print("usage: locket trigger [check [corpus] | stats [corpus] [--days N] | schema]; with no argument it is the hook, "
               "JSON on stdin", file=sys.stderr)
         return 1
     return hook()

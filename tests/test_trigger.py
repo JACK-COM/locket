@@ -239,6 +239,357 @@ class Compaction(unittest.TestCase):
                                    '{"subtype":"compact_boundary"}'), "between two")
 
 
+class SubagentTranscript(unittest.TestCase):
+    """A subagent's hook carries the parent's `transcript_path` and its own `agent_id`;
+    a row's `unless_transcript` must read the subagent's transcript, not the parent's."""
+    PAT = r"skills/software-dev/SKILL\.md"
+    LOAD = '{"type":"user","message":"skills/software-dev/SKILL.md"}\n'
+
+    def setUp(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        t = Path(self._tmp.name)
+        self.parent = t / "sess.jsonl"
+        self.parent.write_text(self.LOAD)
+        (t / "sess" / "subagents").mkdir(parents=True)
+        self.child = t / "sess" / "subagents" / "agent-a1b2.jsonl"
+        self.child.write_text('{"type":"user","message":"other work"}\n')
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _seen(self, **kw):
+        return tg._seen({"transcript_path": str(self.parent), **kw}, None, self.PAT)
+
+    def test_a_subagent_reads_its_own_transcript(self):
+        self.assertEqual(tg._own_transcript({"transcript_path": str(self.parent), "agent_id": "a1b2"}),
+                         str(self.child))
+        self.assertFalse(self._seen(agent_id="a1b2"), "the parent's load silenced the subagent")
+
+    def test_a_load_in_the_subagent_counts(self):
+        self.child.write_text(self.LOAD)
+        self.assertTrue(self._seen(agent_id="a1b2"))
+
+    def test_the_main_session_reads_its_transcript(self):
+        self.assertEqual(tg._own_transcript({"transcript_path": str(self.parent)}), str(self.parent))
+        self.assertTrue(self._seen())
+
+    def test_a_missing_subagent_transcript_fires(self):
+        self.assertFalse(self._seen(agent_id="nofile"))
+
+    def test_a_workflow_agent_reads_its_nested_transcript(self):
+        nested = Path(self._tmp.name) / "sess" / "subagents" / "workflows" / "wf_1" / "agent-w9.jsonl"
+        nested.parent.mkdir(parents=True)
+        nested.write_text('{"type":"user","message":"other work"}\n')
+        self.assertEqual(tg._own_transcript({"transcript_path": str(self.parent), "agent_id": "w9"}),
+                         str(nested))
+        self.assertFalse(self._seen(agent_id="w9"), "the parent's load silenced the workflow agent")
+        nested.write_text(self.LOAD)
+        self.assertTrue(self._seen(agent_id="w9"), "a load in the workflow agent did not count")
+
+    def test_an_odd_agent_id_never_reads_the_parent(self):
+        for bad in ("../x", "a/b", "*", "a" * 300):
+            self.assertNotEqual(tg._own_transcript({"transcript_path": str(self.parent), "agent_id": bad}),
+                                str(self.parent), repr(bad))
+            self.assertFalse(self._seen(agent_id=bad), repr(bad))
+
+    def test_a_payload_with_no_usable_agent_id_reads_the_parent(self):
+        for none in ("", 7, None):
+            self.assertEqual(tg._own_transcript({"transcript_path": str(self.parent), "agent_id": none}),
+                             str(self.parent), repr(none))
+        self.assertEqual(tg._own_transcript({"transcript_path": 7, "agent_id": "a1b2"}), 7)
+
+
+class FireLog(unittest.TestCase):
+    """The hook appends one line per fired row; `fire` alone logs nothing; a log that
+    cannot be written never costs the rows' message."""
+
+    def _run(self, host, cwd, fn):
+        import contextlib
+        import io
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "s1",
+                   "agent_id": "a9", "tool_input": {"command": "git reset --hard"}, "cwd": str(cwd)}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = fn(payload, host)
+        return rc, out.getvalue()
+
+    def _store(self, t):
+        host, cwd = Path(t) / "host", Path(t) / "work"
+        host.mkdir()
+        cwd.mkdir()
+        (host / manifest.TRIGGERS).write_text(json.dumps({"rows": [
+            {"id": "one", "tools": "Bash", "content": "git reset", "question": "First."},
+            {"id": "two", "tools": "Bash", "content": "--hard", "question": "Second."},
+            {"id": "none", "tools": "Bash", "content": "zzz", "question": "Never."}]}))
+        return host, cwd
+
+    def _hook(self, payload, host):
+        import io
+        return tg.hook(io.StringIO(json.dumps(payload)), host=host)
+
+    def test_each_fired_row_is_one_line(self):
+        import tempfile
+        with fixture_env() as p, tempfile.TemporaryDirectory() as t:
+            host, cwd = self._store(t)
+            rc, out = self._run(host, cwd, self._hook)
+            self.assertEqual(rc, 0)
+            lines = [json.loads(x) for x in p.trigger_log.read_text().splitlines()]
+            self.assertEqual([x["row"] for x in lines], ["one", "two"])
+            self.assertEqual({(x["session"], x["agent"], x["tool"], x["event"]) for x in lines},
+                             {("s1", "a9", "Bash", "PreToolUse")})
+            self.assertTrue(all(x["store"] == str(host) and x["t"] for x in lines))
+
+    def test_fire_alone_logs_nothing(self):
+        import tempfile
+        with fixture_env() as p, tempfile.TemporaryDirectory() as t:
+            host, cwd = self._store(t)
+            (msg, _block), _stdout = self._run(host, cwd, tg.fire)
+            self.assertIn("[one]", msg)
+            self.assertFalse(p.trigger_log.exists())
+
+    def test_an_unwritable_log_keeps_the_message(self):
+        import tempfile
+        with fixture_env() as p, tempfile.TemporaryDirectory() as t:
+            host, cwd = self._store(t)
+            p.trigger_log.mkdir(parents=True)       # a directory where the log should be
+            rc, out = self._run(host, cwd, self._hook)
+            self.assertEqual(rc, 0)
+            self.assertIn("[one]", out)
+            self.assertIn("[two]", out)
+
+    def test_a_failed_log_write_is_recorded(self):
+        import tempfile
+        from unittest import mock
+        import health
+        with fixture_env() as p, tempfile.TemporaryDirectory() as t:
+            host, cwd = self._store(t)
+            p.trigger_log.mkdir(parents=True)
+            with mock.patch.object(health, "health_error") as err:
+                self._run(host, cwd, self._hook)
+            self.assertEqual(err.call_args.args[:2], ("trigger", "log"))
+
+    def test_a_call_that_fires_nothing_leaves_no_log(self):
+        import io
+        import tempfile
+        with fixture_env() as p, tempfile.TemporaryDirectory() as t:
+            host, cwd = self._store(t)
+            tg.hook(io.StringIO(json.dumps({"tool_name": "Read", "tool_input": {}, "cwd": str(cwd)})), host=host)
+            self.assertFalse(p.trigger_log.exists())
+
+    def test_the_log_is_trimmed_past_its_cap(self):
+        import tempfile
+        from unittest import mock
+        with fixture_env() as p, tempfile.TemporaryDirectory() as t:
+            host, cwd = self._store(t)
+            p.trigger_log.parent.mkdir(parents=True, exist_ok=True)
+            p.trigger_log.write_text("".join('{"row": "old%03d"}\n' % i for i in range(100)))
+            with mock.patch.object(tg, "TRIGGER_LOG_CAP", 200):
+                self._run(host, cwd, self._hook)
+            rows = [json.loads(x)["row"] for x in p.trigger_log.read_text().splitlines()]
+            self.assertLess(len(rows), 100)
+            self.assertEqual(rows[-3:], ["old099", "one", "two"])
+
+    def test_a_bare_payload_and_row_log_strings(self):
+        import tempfile
+        with fixture_env() as p, tempfile.TemporaryDirectory() as t:
+            host, cwd = self._store(t)
+            tg.log_fires({}, [(host, 7)])
+            x = json.loads(p.trigger_log.read_text())
+            self.assertEqual((x["event"], x["tool"], x["session"], x["agent"], x["row"]),
+                             ("PreToolUse", "", "", "", "7"))
+            (host / manifest.TRIGGERS).write_text(json.dumps({"rows": [
+                {"tools": "Bash", "content": "git", "question": "Q."}]}))
+            fired: list = []
+            tg.fire({"tool_name": "Bash", "tool_input": {"command": "git"}, "cwd": str(cwd)}, host, fired)
+            self.assertEqual(fired, [(host, "trigger")])
+
+
+class Stats(unittest.TestCase):
+    """`locket trigger stats` over the fire log: every row listed, fires counted in the
+    window, and what the log cannot show said plainly."""
+
+    def _store(self, t):
+        host = Path(t) / "host"
+        host.mkdir()
+        (host / manifest.TRIGGERS).write_text(json.dumps({"rows": [
+            {"id": "busy", "tools": "Bash", "content": "x", "question": "Q."},
+            {"id": "silent", "tools": "Bash", "content": "y", "question": "Q."}]}))
+        return host
+
+    def _stats(self, host, *args):
+        import contextlib
+        import io
+        from unittest import mock
+        out = io.StringIO()
+        with mock.patch.object(tg, "_named_roots", return_value=[host]), contextlib.redirect_stdout(out):
+            rc = tg.stats(list(args))
+        return rc, out.getvalue()
+
+    def _row(self, out, rid):
+        return next(line.split() for line in out.splitlines() if line.rstrip().endswith(rid)
+                    or f" {rid}  (" in line)
+
+    def _log(self, p, host, lines):
+        p.trigger_log.parent.mkdir(parents=True, exist_ok=True)
+        p.trigger_log.write_text("".join((x if isinstance(x, str) else json.dumps({"store": str(host), **x})) + "\n"
+                                         for x in lines))
+
+    def test_counts_rows_and_lists_a_silent_one(self):
+        import tempfile
+        import health
+        now = health.utc()
+        with fixture_env() as p, tempfile.TemporaryDirectory() as t:
+            host = self._store(t)
+            self._log(p, host, [{"t": now, "row": "busy", "session": "s1"},
+                                {"t": now, "row": "busy", "session": "s1"},
+                                {"t": now, "row": "busy", "session": "s2"},
+                                {"t": "2001-01-01T00:00:00Z", "row": "busy", "session": "old"},
+                                {"t": now, "row": "gone", "session": "s1"},
+                                "not json"])
+            rc, out = self._stats(host)
+            self.assertEqual(rc, 0)
+            self.assertEqual(self._row(out, "busy")[:4], ["3", "2", "1.5", now[:10]])
+            self.assertEqual(self._row(out, "silent")[:4], ["0", "0", "-", "-"])
+            self.assertIn("gone  (no longer in the file)", out)
+            self.assertIn("Over 30 days, from", out)
+            self.assertIn("1 malformed line(s)", out)
+
+    def test_a_missing_log_and_an_empty_log(self):
+        import tempfile
+        with fixture_env() as p, tempfile.TemporaryDirectory() as t:
+            host = self._store(t)
+            rc, out = self._stats(host)
+            self.assertEqual(rc, 0)
+            self.assertEqual(self._row(out, "silent")[:2], ["0", "0"])
+            self.assertIn("No fire logged yet", out)
+            self._log(p, host, [])
+            self.assertIn("No fire logged yet", self._stats(host)[1])
+
+    def test_a_window_wider_than_the_log_says_so(self):
+        import tempfile
+        import health
+        with fixture_env() as p, tempfile.TemporaryDirectory() as t:
+            host = self._store(t)
+            self._log(p, host, [{"t": health.utc(), "row": "busy", "session": "s1"}])
+            self.assertIn("reaches back only to", self._stats(host, "--days", "90")[1])
+
+    def test_only_this_stores_fires_count_however_its_path_was_spelled(self):
+        import os
+        import tempfile
+        import health
+        now = health.utc()
+        with fixture_env() as p, tempfile.TemporaryDirectory() as t:
+            host = self._store(t)
+            link = Path(t) / "link"
+            os.symlink(host, link)
+            self._log(p, host, [{"t": now, "row": "busy", "session": "s1"},
+                                {"t": now, "row": "busy", "session": "s2", "store": str(link)},
+                                {"t": now, "row": "busy", "session": "s3", "store": str(Path(t) / "other")}])
+            self.assertEqual(self._row(self._stats(host)[1], "busy")[:2], ["2", "2"])
+
+    def test_days_widens_the_window(self):
+        import tempfile
+        import time
+        import health
+        old = health.utc(time.time() - 45 * 86400)
+        with fixture_env() as p, tempfile.TemporaryDirectory() as t:
+            host = self._store(t)
+            self._log(p, host, [{"t": old, "row": "busy", "session": "s1"}])
+            self.assertEqual(self._row(self._stats(host)[1], "busy")[0], "0")
+            self.assertEqual(self._row(self._stats(host, "--days", "90")[1], "busy")[0], "1")
+
+    def test_subagents_of_one_session_count_apart(self):
+        import tempfile
+        import health
+        now = health.utc()
+        with fixture_env() as p, tempfile.TemporaryDirectory() as t:
+            host = self._store(t)
+            self._log(p, host, [{"t": now, "row": "busy", "session": "s1", "agent": "a"},
+                                {"t": now, "row": "busy", "session": "s1", "agent": "b"}])
+            self.assertEqual(self._row(self._stats(host)[1], "busy")[:3], ["2", "1", "1.0"])
+
+    def test_a_rows_value_that_is_no_list_is_named_not_raised(self):
+        import tempfile
+        with fixture_env(), tempfile.TemporaryDirectory() as t:
+            host = self._store(t)
+            (host / manifest.TRIGGERS).write_text(json.dumps({"rows": 5}))
+            rc, out = self._stats(host)
+            self.assertEqual(rc, 0)
+            self.assertIn("unreadable", out)
+
+    def test_a_row_past_the_cap_is_marked(self):
+        import tempfile
+        with fixture_env(), tempfile.TemporaryDirectory() as t:
+            host = self._store(t)
+            data = json.loads((host / manifest.TRIGGERS).read_text())
+            (host / manifest.TRIGGERS).write_text(json.dumps({**data, "cap": 1}))
+            out = self._stats(host)[1]
+            self.assertIn("silent  (over the cap, not running)", out)
+            self.assertNotIn("busy  (over", out)
+
+    def test_a_bad_days_value_is_refused(self):
+        import contextlib
+        import io
+        for bad in (["--days"], ["--days", "0"], ["--days", "x"], ["--days", "100000000000000000000"]):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(tg.stats(bad), 1, bad)
+
+    def test_an_untrusted_store_is_not_read(self):
+        import contextlib
+        import io
+        import tempfile
+        from unittest import mock
+        import corpus
+        import trust
+        with fixture_env(), tempfile.TemporaryDirectory() as t:
+            host = self._store(t)
+            err = io.StringIO()
+            with mock.patch.object(corpus, "resolve", return_value=host), \
+                    mock.patch.object(trust, "trusted", return_value=False), contextlib.redirect_stderr(err):
+                self.assertEqual(tg.stats([str(host)]), 1)
+            self.assertIn("is not trusted", err.getvalue())
+
+
+class LogFiles(unittest.TestCase):
+    """`fsio.trim_log` and `fsio.append_line`, shared by the trigger and grep-assist logs."""
+
+    def test_a_trim_under_the_cap_or_mid_row(self):
+        import tempfile
+        import fsio
+        with tempfile.TemporaryDirectory() as t:
+            log = Path(t) / "l"
+            log.write_bytes(b"aaaa\nbbbb\ncccc\n")
+            fsio.trim_log(log, 100, ".x-")
+            self.assertEqual(log.read_bytes(), b"aaaa\nbbbb\ncccc\n")
+            fsio.trim_log(log, 1, ".x-")          # the seek lands mid-row
+            self.assertEqual(log.read_bytes(), b"cccc\n")
+            self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+
+    def test_append_makes_its_directory(self):
+        import tempfile
+        import fsio
+        with tempfile.TemporaryDirectory() as t:
+            log = Path(t) / "no" / "dir" / "l"
+            fsio.append_line(log, "x\n")
+            self.assertEqual(log.read_text(), "x\n")
+
+    def test_a_stale_path_stat_never_empties_the_log(self):
+        import tempfile
+        from unittest import mock
+        import fsio
+        with tempfile.TemporaryDirectory() as t:
+            log = Path(t) / "l"
+            log.write_bytes(b"aaaa\nbbbb\n")
+            real = Path.stat
+
+            def stale(self, *a, **k):     # a size from before a rival trim renamed the log
+                return mock.Mock(st_size=10_000) if self == log else real(self, *a, **k)
+            with mock.patch.object(Path, "stat", stale):
+                fsio.trim_log(log, 100, ".x-")
+            self.assertEqual(log.read_bytes(), b"aaaa\nbbbb\n")
+
+
 class TriggerBehaviour(unittest.TestCase):
     def test_behaviour(self):
         with fixture_env():

@@ -294,7 +294,10 @@ def probe_trigger(cmd, host):
         payload = json.dumps(host.probe_call(t, "echo locket-doctor-probe"))
         try:        # TMPDIR too: the refusal record must not outlive the probe
             r = subprocess.run(cmd, shell=True, input=payload, capture_output=True, check=False, text=True, timeout=30,
-                               env={**os.environ, "HOME": t, "TMPDIR": t})
+                               env={**os.environ, "HOME": t, "TMPDIR": t,
+                                    # the default under HOME, pinned so an exported one never
+                                    # sends the probe's fire to the live log
+                                    "LOCKET_REGISTRY": str(Path(t) / ".locket" / "corpora.json")})
         except subprocess.TimeoutExpired:
             return "timed out after 30s"
         if r.returncode != host.TRIGGER_EXIT:
