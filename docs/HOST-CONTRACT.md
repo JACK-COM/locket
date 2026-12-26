@@ -68,27 +68,34 @@ A bridge also has to mirror how Claude Code finds settings, or project-level hoo
 - read hooks from both `settings.json` and `settings.local.json`, in the user directory and in the project's `.claude/`
 - set `CLAUDE_PROJECT_DIR` to the project root
 - skip any instruction file the host already loads itself, or the model reads it twice
+- follow `@path` imports inside an instruction file, which Claude Code loads and most hosts do not
+- run every hook on an event, and pass on every refusal and all advice, not only the first refusal
+- run the session-start hooks again after a compaction, one that a person asks for included, and write a compaction line in the transcript, or reminders stay quiet about a skill the model no longer holds
+- report a settings file it cannot parse, and a hook that ran past its time limit
 - give the instruction files precedence over the host's own system prompt
 
 The last point decides whether the agent behaves like itself. A host's default prompt carries its own identity line and style rules ("You are a coding assistant…", "Be concise"). Instruction files appended after it with no stated precedence load and can be quoted, yet the model weighs them as reference material. Claude Code states that the user's instructions override its defaults; a bridge should say the same, and drop the host's competing identity and style lines where its API allows.
 
+Check in every launcher that the bridge loaded. In pi 1.11, a sandbox that hides the bridge's file leaves a session with no rules and no hooks, and pi exits 0 without a message.
+
 ### Example: pi
 
-[pi](https://github.com/earendil-works/pi) 1.5 has an extension API that reaches every level, curation included. The mapping:
+[pi](https://github.com/earendil-works/pi) 1.11 has an extension API that reaches every level, curation included. The mapping:
 
 | Locket needs | pi event |
 |---|---|
 | Session start | `session_start`; add the output to the system prompt in `before_agent_start`, so it stands before the first prompt |
-| Prompt submit | `before_agent_start`, which carries the prompt and can add a message |
+| Prompt submit | `input`, which can refuse a typed prompt with `{ action: "handled" }` or add to one typed while pi works; `before_agent_start`, which can add a message to a prompt that starts a run. Hold advice in pi's own queue, `sendMessage(…, { deliverAs: "nextTurn" })`, because a variable can lose it to a compaction or give it to the wrong prompt. Where advice joins the text of a typed message, put a space before the line break, or a bare `/skill:name` does not load |
 | Pre-tool, can block | `tool_call`, returning `{ block, reason }` |
 | Post-tool, annotate | `tool_result`, returning new content |
 | Transcript | none in Claude Code's format; the bridge writes one, recording each tool call after its pre-tool hooks run |
+| Turn end | `agent_before_settle`, which can add a message and return `continue: true` for one more request; guard it, or it loops |
 | Session end | `session_shutdown` |
-| Settle | `agent_settled` |
-| Compaction | `session_compact`, then `sendUserMessage(…, { deliverAs: "followUp" })` |
+| Settle | `agent_settled`, which only notifies |
+| Compaction | `session_compact`: run the session-start hooks again, then `sendUserMessage(…, { deliverAs: "followUp" })` for the curation turn. After a `/compact` that a person asked for, wait for `ctx.isIdle()` first, because pi drops a message sent before it finishes |
 | Its own memory | none |
 
-pi loads `AGENTS.md` and `CLAUDE.md` from the working directory and its parents, and its MCP tools run through its code mode under their own names. Check any hook that matches MCP tools by name against that.
+pi loads `AGENTS.md` and `CLAUDE.md` from the working directory and its parents. It names an MCP tool `mcp__<server>__<tool>`, as Claude Code does. A hook that matches that name runs for a direct call and for one made through code mode.
 
 ## Checking a host
 
@@ -102,4 +109,4 @@ Run each check in the new host with your own store.
 
 6. **Instructions in force.** Give the same open-ended task in both hosts, in a project whose records hold a discrepancy. Compare which procedures the agent loads before working, and whether it raises the discrepancy before answering.
 
-The first five checks show that memory reaches the model and writes are gated. The sixth is the one a host's own system prompt can fail with every file loaded: the same model, with the same files in context, retrieved well in pi and still reasoned less carefully over what it retrieved.
+The first five checks show that memory reaches the model and writes are gated. The sixth is the one a host's own system prompt can fail with every file loaded. In pi 1.5, a model with the same files in context retrieved well and still reasoned less carefully over what it retrieved. In pi 1.11, a different model showed no difference from Claude Code on two tasks, with three runs of each. That is a small test, so run this check with the model you will use.
