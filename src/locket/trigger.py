@@ -69,7 +69,9 @@ ROW_SCHEMA = {
         "unless_transcript": {"type": "string", "description": "Regex that silences the row once it appears in "
                                                                "the caller's own transcript, a subagent's rather "
                                                                "than its parent's (on Hermes, in a stored message "
-                                                               "or tool call)."},
+                                                               "or tool call). After a compaction only later lines "
+                                                               "count, and a skill Claude Code puts back whole "
+                                                               "reads as its Skill call, `\"skill\":\"<name>\"`."},
         "ignorecase": {"type": "boolean", "description": "Match `content` without case."},
         "block": {"type": "boolean", "description": "Refuse the tool call (exit 2) rather than add context; "
                                                    "the question must name the escape hatch. Ignored on a prompt. "
@@ -135,6 +137,8 @@ TRANSCRIPT_TAIL = 8 * 1024 * 1024
 # without carrying it, so it never counts as the load.
 _COMPACTION = re.compile(r'"subtype"\s*:\s*"compact_boundary"|"type"\s*:\s*"compacted"')
 _SUMMARY = '"isCompactSummary":true'
+_RESTORED = "invoked_skills"    # the type of the attachment `_searchable` reads
+_CUT_SHORT = "[... skill content truncated"     # in the note Claude Code adds to a skill it kept only the start of
 OVERLAP = 4096          # a match no longer than this is found across a window boundary
 MAX_WINDOWS = 16        # 1 MB of a call read, at most
 
@@ -165,6 +169,27 @@ def _search(pattern, text, flags=0, unread=True):
     return unread
 
 
+def _searchable(line):
+    """What a row's pattern is run over for one transcript line: its first MAX_SCAN characters,
+    or, for the skills Claude Code put back after a compaction, the Skill call that loads each.
+    That line carries the skills' text, which can name other skills and runs past MAX_SCAN, so
+    it is parsed, and its text never counts. A skill put back without its whole text does not
+    count either. A skill read as a file is not on the line, and a host that writes no such
+    line has put nothing back, so the row fires again."""
+    texts = [line[:fsio.MAX_SCAN]]
+    if f'"{_RESTORED}"' in texts[0]:
+        try:
+            attachment = json.loads(line)["attachment"]
+            if attachment["type"] == _RESTORED:
+                texts = []          # stays empty when an entry has an unknown shape, so the row fires
+                texts = [json.dumps({"name": "Skill", "input": {"skill": skill["name"]}}, separators=(",", ":"))
+                         for skill in attachment["skills"]
+                         if skill["content"].strip() and _CUT_SHORT not in skill["content"]]
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            pass                    # some other line that holds the word, or an unknown shape
+    return texts
+
+
 def _transcript_has(path, pattern):
     """True when the transcript already carries `pattern`. An unreadable or absent one
     reads as "not yet", so the row fires rather than silently never firing."""
@@ -176,16 +201,17 @@ def _transcript_has(path, pattern):
             fh.seek(0, os.SEEK_END)               # load or answer sits; never the whole log
             fh.seek(max(0, fh.tell() - TRANSCRIPT_TAIL))
             tail = fh.read().decode("utf-8", errors="replace")
-        lines = tail.splitlines()
+        lines = tail.split("\n")     # splitlines would also cut inside a line, at a raw U+2028
         # Only what follows the last compaction is still in the model's context: a skill
-        # loaded before it left with the summary, so the row has to fire again.
+        # loaded before it left with the summary, so the row has to fire again unless the
+        # host put the skill back.
         cut = max((i for i, line in enumerate(lines) if _COMPACTION.search(line[:fsio.MAX_SCAN])),
                   default=-1)
         # the summary flag follows the message, so it is looked for on the whole line, past
         # MAX_SCAN; a plain substring test stays linear on any length. Claude Code writes
         # compact JSON, so the flag carries no spaces.
-        return any(rx.search(line[:fsio.MAX_SCAN]) for line in lines[cut + 1:]
-                   if _SUMMARY not in line)
+        return any(rx.search(text) for line in lines[cut + 1:] if _SUMMARY not in line
+                   for text in _searchable(line))
     except (OSError, re.error, TypeError):     # TypeError: a row's pattern that is no string
         return False
 

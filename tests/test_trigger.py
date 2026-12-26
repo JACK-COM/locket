@@ -239,6 +239,89 @@ class Compaction(unittest.TestCase):
                                    '{"subtype":"compact_boundary"}'), "between two")
 
 
+class RestoredSkills(unittest.TestCase):
+    """After a compaction Claude Code puts back the text of each skill the Skill tool loaded,
+    and records them on one `invoked_skills` line."""
+    CUT = '{"type":"system","subtype":"compact_boundary"}'
+    LOADED = r'"skill":\s*"software-dev"|"file_path":\s*"[^"]*skills/software-dev/SKILL\.md"'
+
+    def _line(self, *skills, kind="invoked_skills"):
+        return json.dumps({"attachment": {"type": kind, "skills": [
+            {"name": name, "path": f"userSettings:{name}", "content": content} for name, content in skills]},
+            "type": "attachment"}, separators=(",", ":"))
+
+    def _has(self, *lines, pattern=LOADED):
+        import tempfile
+        with tempfile.TemporaryDirectory() as t:
+            tr = Path(t) / "t.jsonl"
+            tr.write_text("\n".join(lines) + "\n")
+            return tg._transcript_has(tr, pattern)
+
+    def test_a_skill_the_compaction_put_back_counts_as_loaded(self):
+        self.assertTrue(self._has(self.CUT, self._line(("software-dev", "text"))))
+        self.assertTrue(self._has(self.CUT, self._line(("software-dev", "text")), pattern=r'"skill":"software-dev"'),
+                        "a pattern with no room for a space, as Claude Code writes the call")
+
+    def test_a_skill_named_past_the_scan_cap_counts(self):
+        self.assertTrue(self._has(self.CUT, self._line(("caveman", "x" * 70000), ("software-dev", "text"))))
+
+    def test_a_skill_read_as_a_file_is_asked_for_again(self):
+        read = '{"type":"assistant","message":{"input":{"file_path":"/h/skills/software-dev/SKILL.md"}}}'
+        self.assertTrue(self._has(read))
+        self.assertFalse(self._has(read, self.CUT, self._line(("caveman", "text"))))
+
+    def test_a_skill_put_back_before_the_last_compaction_no_longer_counts(self):
+        self.assertFalse(self._has(self.CUT, self._line(("software-dev", "text")), self.CUT))
+
+    def test_a_skill_that_another_one_mentions_does_not_count(self):
+        mention = ("caveman", "Load skills/software-dev/SKILL.md first")
+        self.assertFalse(self._has(self.CUT, self._line(mention), pattern=r"skills/software-dev/SKILL\.md"))
+
+    def test_a_line_of_another_shape_is_read_as_any_other(self):
+        for line in ('MARK "invoked_skills"', '{"attachment":null,"k":"invoked_skills","t":"MARK"}',
+                     '{"k":"invoked_skills","t":"MARK"}'):
+            self.assertTrue(self._has(self.CUT, line, pattern="MARK"), line)
+
+    def test_a_restoring_line_of_an_unknown_shape_leaves_the_row_firing(self):
+        for skills in ("[5]", '[{"name":"software-dev"}]', '[{"content":"text"}]', "null"):
+            line = '{"attachment":{"type":"invoked_skills","skills":%s},"t":"MARK"}' % skills
+            self.assertFalse(self._has(self.CUT, line, pattern="MARK|software-dev"), line)
+        self.assertFalse(self._has(self.CUT, '{"attachment":{"type":"invoked_skills"},"t":"MARK"}', pattern="MARK"))
+
+    def test_a_skill_put_back_without_its_whole_text_is_asked_for_again(self):
+        notes = ("; use Read on the skill path if you need the full text]",
+                 ". Its Path is a label, not a file. " + "The full text is in SKILL.md there. " * 9)
+        cut = ["x" * 19000 + "\n\n[... skill content truncated for compaction" + note for note in notes]
+        for content in ("", " ", None, ["text"], *cut):
+            self.assertFalse(self._has(self.CUT, self._line(("software-dev", content))), repr(content)[-40:])
+
+    def test_a_line_separator_inside_a_skill_does_not_split_its_line(self):
+        line = self._line(("software-dev", "one\u2028skills/caveman/SKILL.md")).replace("\\u2028", "\u2028")
+        self.assertIn("\u2028", line)
+        self.assertTrue(self._has(self.CUT, line))
+        self.assertFalse(self._has(self.CUT, line, pattern=r"skills/caveman/SKILL\.md"))
+
+    def test_a_quoted_line_does_not_count(self):
+        quoted = self._line(("software-dev", "text"))
+        for block in ({"type": "tool_result", "content": quoted}, {"type": "text", "text": quoted},
+                      {"type": "tool_use", "input": json.loads(quoted)}):
+            line = json.dumps({"type": "user", "message": {"content": [block]}}, separators=(",", ":"))
+            self.assertFalse(self._has(self.CUT, line), block["type"])
+
+    def test_another_attachment_that_lists_skills_does_not_count(self):
+        other = self._line(("software-dev", "text"), kind="other")[:-1] + ',"k":"invoked_skills"}'
+        self.assertFalse(self._has(self.CUT, other))
+
+    def test_a_line_nested_past_what_the_parser_reads_is_read_as_any_other(self):
+        deep = '{"k":"invoked_skills","t":"MARK","d":' + "[" * 300000 + "]" * 300000 + "}"
+        self.assertTrue(self._has(self.CUT, deep, pattern="MARK"))
+
+    def test_a_line_without_the_word_is_not_parsed(self):
+        from unittest import mock
+        with mock.patch.object(tg.json, "loads", side_effect=AssertionError("parsed")):
+            self.assertTrue(self._has(self.CUT, '{"t":"MARK"}', pattern="MARK"))
+
+
 class SubagentTranscript(unittest.TestCase):
     """A subagent's hook carries the parent's `transcript_path` and its own `agent_id`;
     a row's `unless_transcript` must read the subagent's transcript, not the parent's."""
