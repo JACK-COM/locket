@@ -24,7 +24,7 @@ HEALTH_VERBS = ("hook", "bashguard", "grepassist", "trigger")
 HEALTH_MARKER_CAP = 256          # past this the oldest count as abandoned: that many live hooks is a fault
 
 
-HEALTH_STALE_POSIX = 3600        # a hook alive this long is past every timeout (doctor caps them at 600 s)
+HEALTH_STALE = 3600        # a hook alive this long is past every timeout (doctor caps them at 600 s)
 
 
 HEALTH_LOCK_WAIT = 0.2           # seconds; a stuck lock holder costs a retry, never a hang
@@ -137,12 +137,11 @@ def _fold_dead_markers(d=None, now=None):
     d = health_dir() if d is None else Path(d)
     marks = d / "inflight"
     now = time.time() if now is None else now
-    stale = HEALTH_STALE_POSIX
     try:
         names = sorted(os.listdir(marks))
     except OSError:
         return 0
-    take = _dead_markers(marks, names, now, stale) + _dead_leftovers(marks, names, now)
+    take = _dead_markers(marks, names, now, HEALTH_STALE) + _dead_leftovers(marks, names, now)
     claimed = _claim_markers(marks, take)
     if claimed:
         def change(rec):

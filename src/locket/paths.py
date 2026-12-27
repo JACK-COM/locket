@@ -68,7 +68,7 @@ class Paths:
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Paths":
         registry = Path(env.get("LOCKET_REGISTRY") or HOME / ".locket" / "corpora.json")
         state = registry.parent
-        uid = os.getuid() if hasattr(os, "getuid") else "u"
+        uid = os.getuid()
         return cls(
             registry=registry,
             health_dir=Path(env.get("LOCKET_HEALTH_DIR") or state / "hook-health").expanduser(),

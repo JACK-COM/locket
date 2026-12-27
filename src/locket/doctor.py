@@ -24,7 +24,7 @@ import trust
 
 def _system_line():
     """The OS and interpreter, which Step 7 of the install doc reports: the tools are
-    tested on macOS and untested on Linux and Windows."""
+    tested on macOS and Linux, and Windows needs WSL."""
     import platform
     mac = platform.mac_ver()[0]
     osname = f"macOS {mac}" if mac else f"{platform.system()} {platform.release()}"

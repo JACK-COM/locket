@@ -93,7 +93,7 @@ def _pending_ours():
     someone else made could forge or erase the records that let a call through."""
     try:
         return (paths.PATHS.pending_dir.is_dir() and not paths.PATHS.pending_dir.is_symlink()
-                and (not hasattr(os, "getuid") or paths.PATHS.pending_dir.stat().st_uid == os.getuid()))
+                and paths.PATHS.pending_dir.stat().st_uid == os.getuid())
     except OSError:
         return False
 

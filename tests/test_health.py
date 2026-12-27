@@ -47,7 +47,7 @@ def _hook_health_body(d):
     health.health_ack()
     # A live run is never folded early, and a clock stepped back reads as young; past the
     # stale age it folds whoever holds it, which covers a reused PID.
-    stale = health.HEALTH_STALE_POSIX
+    stale = health.HEALTH_STALE
     live = marks / health._marker_name("hook", os.getpid(), time.time_ns())
     live.write_text("{}")
     health._fold_dead_markers(now=time.time() - 3600)
