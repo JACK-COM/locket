@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/embed.py (2031ce9) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/embed.py (9cc2c1b) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """embed: the embedder ladder the Panoply's pieces share.
 
 Ranks text by meaning on whatever this machine can serve, in order: ollama as it
@@ -246,7 +246,10 @@ def _ollama_autostart():
     import shutil
     import subprocess
     exe = shutil.which("ollama")
-    url = urllib.parse.urlsplit(OLLAMA)    # by host, never prefix: 127.0.0.1.example.com is not this machine
+    try:
+        url = urllib.parse.urlsplit(OLLAMA)    # by host, never prefix: 127.0.0.1.example.com is not this machine
+    except ValueError:
+        return False
     if not exe or url.scheme != "http" or url.hostname not in ("127.0.0.1", "localhost", "::1"):
         return False
     try:
@@ -317,8 +320,7 @@ def venv_mismatch():
 
 
 def _import_onnx():
-    """(onnxruntime, tokenizers, numpy), from the interpreter or the shared venv. A
-    fastembed install made for an older ladder already holds all three."""
+    """(onnxruntime, tokenizers, numpy), from the interpreter or the shared venv."""
     try:
         import numpy, onnxruntime, tokenizers
     except ImportError:
@@ -468,8 +470,11 @@ def _load_onnx(quiet):
             raise RuntimeError("onnxruntime and tokenizers are not installed") from None
         d = _fetch_model(quiet)
         try:
-            tok = tokenizers.Tokenizer.from_file(str(d / "tokenizer.json"))
-            tok.enable_padding(pad_id=tok.token_to_id("<pad>"), pad_token="<pad>")
+            config = tokenizers.Tokenizer.from_file(str(d / "tokenizer.json"))
+            # Only a compiled tokenizer knows its token ids, and compiling again (0.6 s, once a
+            # process) carries the padding in, so encode_batch needs no argument.
+            config.padding = tokenizers.Padding(pad_id=config.compile().token_to_id("<pad>"), pad_token="<pad>")
+            tok = config.compile()
             sess = ort.InferenceSession(str(d / ONNX_FILE), providers=["CPUExecutionProvider"])
         except Exception as e:  # noqa: BLE001  tokenizers raises bare Exception, onnxruntime its direct subclasses
             # A file that verified can still be refused (a runtime too old for the graph);
@@ -518,11 +523,10 @@ def _embed_onnx(texts, quiet):
 # (opset 21, com.microsoft GatherBlockQuantized). A venv made for an older fastembed
 # can hold one, and it must read as no rung rather than a rung that fails at load.
 ORT_MIN = (1, 23)
-# tokenizers 1.0 (from 1.0.0rc4) encodes only through Tokenizer.compile() and moves padding
-# into the config, both of which _load_onnx predates, and its encode fixes change some token
-# ids, so a 1.x venv would embed outside the space of an index built on 0.x. Adopting it is
-# one decision: compile(), padding and a re-embed. Quoted, because a bare < is a redirect.
-TOK_PIN = "'tokenizers<1'"
+# _load_onnx calls tokenizers' 1.x API (compile, Padding), which 0.x lacks. The two gave the
+# same ids for ONNX_PIN's tokenizer on 20,002 texts, so an index built on 0.x stays valid.
+# fastembed needs 0.x, so it cannot share the venv. Quoted, because a bare < is a redirect.
+TOK_PIN = "'tokenizers>=1,<2'"
 
 
 def _version(v):
@@ -543,8 +547,8 @@ def onnx_status():
         return False, (f"onnxruntime {getattr(ort, '__version__', '?')} is too old for the model; "
                        f"{VENV}/bin/python -m pip install -U 'onnxruntime>={ORT_MIN[0]}.{ORT_MIN[1]}'")
     have = _version(getattr(tok, "__version__", ""))
-    if have is None or have >= (1,):
-        return False, (f"tokenizers {getattr(tok, '__version__', '?')} is not supported yet; "
+    if have is None or have[0] != 1:
+        return False, (f"tokenizers {getattr(tok, '__version__', '?')} is not supported; "
                        f"{VENV}/bin/python -m pip install {TOK_PIN}")
     return True, ""
 
