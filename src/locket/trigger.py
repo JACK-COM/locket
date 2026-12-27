@@ -128,7 +128,7 @@ def load(path):
 def _haystack(tool_input, fields):
     if fields:
         return " ".join(str(tool_input.get(f, "")) for f in fields)
-    return " ".join(v for v in tool_input.values() if isinstance(v, str))
+    return " ".join(v for k, v in tool_input.items() if isinstance(v, str) and k != "_shell")
 
 
 TRANSCRIPT_TAIL = 8 * 1024 * 1024

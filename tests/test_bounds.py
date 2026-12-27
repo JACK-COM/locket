@@ -5,6 +5,7 @@ Probes run the source named by LOCKET_SRC (default: this checkout) in a subproce
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -82,6 +83,7 @@ class Oversized(unittest.TestCase):
 class OutOfTime(unittest.TestCase):
     def test_a_check_that_cannot_finish_refuses_the_command(self):
         def decide(*_, **__):
+            self.assertEqual(signal.getitimer(signal.ITIMER_REAL)[1], 0, "a second tick can escape as a traceback")
             try:                                # a catch-all on the way must not turn it into a pass
                 re.match(r"(a+)+b", "a" * 60)   # hours, all of it inside one call into C
             except Exception:  # noqa: BLE001

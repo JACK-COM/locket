@@ -16,6 +16,7 @@ import gate
 import hosts
 import ledger
 import paths
+import trigger
 from adapters import codex, hermes
 
 
@@ -145,6 +146,8 @@ class Codex(StoreCase):
         assert e["tool_input"]["file_path"] == str(COUNCIL / "MEMORY.md"), \
             "the file inside a store is the one judged, whatever its place in the patch"
         assert e["tool_input"]["new_string"] == "new fact" and e["tool_input"]["old_string"] == "gone", e
+        assert "PATCH" in e["tool_input"]["_shell"] and "PATCH" not in trigger._haystack(e["tool_input"], None), \
+            "a trigger row reads the edit, never the shell command that carried it"
         assert codex.parse_patch(add.replace("\n", "\r\n")) == [("add", "notes.md", "first line\nsecond line", "")], \
             "a CRLF patch parsed to nothing, which passes the gate silently"
         both = "*** Begin Patch\n*** Add File: MEMORY.md\n+m\n*** Add File: /w/l.csv\n+r\n*** End Patch"

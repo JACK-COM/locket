@@ -49,7 +49,8 @@ def _limit(seconds):
     def stop(*_):
         raise _OutOfTime
     before = signal.signal(signal.SIGALRM, stop)
-    signal.setitimer(signal.ITIMER_REAL, seconds, 0.2)      # again, should a finalizer swallow the first
+    # ⚠ once, never repeating: a second tick can land outside every `except` and end the hook in a traceback
+    signal.setitimer(signal.ITIMER_REAL, seconds)
     try:
         yield
     finally:
