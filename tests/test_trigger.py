@@ -611,6 +611,18 @@ class Stats(unittest.TestCase):
             self.assertIn("silent  (over the cap, not running)", out)
             self.assertNotIn("busy  (over", out)
 
+    def test_an_invalid_row_takes_no_place_under_the_cap(self):
+        """`fire` skips a row it cannot run before it counts, so `stats` and the lint count the same."""
+        import tempfile
+        with fixture_env(), tempfile.TemporaryDirectory() as t:
+            host = self._store(t)
+            rows = json.loads((host / manifest.TRIGGERS).read_text())["rows"]
+            (host / manifest.TRIGGERS).write_text(json.dumps({"cap": 1, "rows": [{"id": "broken"}, rows[0]]}))
+            out = self._stats(host)[1]
+            self.assertIn("broken  (invalid, not running)", out)
+            self.assertNotIn("busy  (", out)
+            self.assertNotIn("cap of", "\n".join(tg.findings(host)))
+
     def test_a_bad_days_value_is_refused(self):
         import contextlib
         import io

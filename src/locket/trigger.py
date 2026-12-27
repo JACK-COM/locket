@@ -372,6 +372,12 @@ def _changed_message(root, files, refusing=True):
     return msg
 
 
+def _runnable(data):
+    """The rows `fire` can run, in file order: the ones the cap counts."""
+    return [r for r in data.get("rows") or [] if isinstance(r, dict)
+            and all(isinstance(r.get(k), str) and r[k] for k in ("tools", "content", "question"))]
+
+
 def fire(payload, host=None, fired=None):
     """(message, block) for a hook payload from either host; message is "" when nothing fired.
     Each row that fires is appended to `fired`, when given, as (store root, row id)."""
@@ -405,8 +411,7 @@ def fire(payload, host=None, fired=None):
             data = load(path)
         except (OSError, ValueError):
             continue        # a broken file never takes the tool down; `doctor` and `check` name it
-        rows = [r for r in data.get("rows") or [] if isinstance(r, dict)
-                and all(isinstance(r.get(k), str) and r[k] for k in ("tools", "content", "question"))]
+        rows = _runnable(data)
         cap = _cap(data)
         quiet = _quiet(cwd, data.get("quiet_under"))
         for row in rows[:cap]:
@@ -494,9 +499,9 @@ def findings(root):
     import _manifest_schema
     out = [f"{_show(path)}: {f}" for f in _manifest_schema.check_value(data, SCHEMA, "")]
     rows = [r for r in data.get("rows") or [] if isinstance(r, dict)]
-    cap = _cap(data)
-    if len(rows) > cap:
-        out.append(f"{_show(path)}: {len(rows)} rows against a cap of {cap}; the last {len(rows) - cap} never run")
+    cap, runnable = _cap(data), len(_runnable(data))
+    if runnable > cap:
+        out.append(f"{_show(path)}: {runnable} rows against a cap of {cap}; the last {runnable - cap} never run")
     seen = set()
     for i, r in enumerate(rows):
         rid = r.get("id") or f"rows[{i}]"
@@ -623,6 +628,7 @@ def stats(argv):
         try:
             data = load(path)
             ids = [str(r.get("id", "trigger")) for r in data.get("rows") or [] if isinstance(r, dict)]
+            runnable = [str(r.get("id", "trigger")) for r in _runnable(data)]
             cap = _cap(data)
         except (OSError, ValueError, TypeError):
             print(f"{_show(path)}: unreadable; `locket trigger check` names why")
@@ -639,7 +645,8 @@ def stats(argv):
             last = max((r["t"] for r in hits), default="-")[:10]
             per = f"{len(hits) / len(agents):.1f}" if hits else "-"
             note = ("  (no longer in the file)" if rid not in ids
-                    else "  (over the cap, not running)" if ids.index(rid) >= cap else "")
+                    else "  (invalid, not running)" if rid not in runnable
+                    else "  (over the cap, not running)" if runnable.index(rid) >= cap else "")
             print(f"  {len(hits):>6} {len(sessions):>8} {per:>9}  {last:<10}  "
                   f"{fsio.relay(rid, 60)}{note}")
     if bad < 0:
