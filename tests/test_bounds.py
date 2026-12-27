@@ -4,13 +4,18 @@ abandoned by the host and the call lands unchecked, so slowness here is a bypass
 Probes run the source named by LOCKET_SRC (default: this checkout) in a subprocess."""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.harness import CMD, SRC
+
+from adapters import claude_code
+from commands import hooks
 
 LIMIT = 3.0     # seconds, for slow shared runners; every shape took 3 s or more before the fix
 
@@ -27,6 +32,9 @@ SHAPES = {
     "10,000 heredoc openers on one line": ("shellwrites.bash_write_targets", "'cat <<a ' * 10000 + '\\n' + 'a\\n' * 10000"),
     "15,000 nested quoted substitutions": ("shellwrites.bash_write_targets", "'cd x; ' + '\"$(' * 15000 + ')\"' * 15000 + ' > a.md'"),
     "20,000 redirects before a csv": ("bashguard.ledger_bash_decision", "'>' * 20000 + ' a.csv'"),
+    "one 65 KB word before a config name": ("bashguard.shell_store_config", "'a' * 65000 + ' locket.json'"),
+    "one 66 KB word past the scan cap": ("bashguard.oversized_decision", "'echo ' + 'a' * 66000"),
+    "a config name joined 5,000 times": ("bashguard.shell_store_config", "'a/locket.json,' * 5000"),
     "25,000 unpunctuated lines": ("claims.unwrap", "('w ' * 8 + '\\n') * 25000"),
     "a long indented line then 5,000 wraps": ("claims.unwrap", "' ' * 100000 + 'x\\n' + 'w\\n' * 5000"),
 }
@@ -69,6 +77,27 @@ class Oversized(unittest.TestCase):
             r = subprocess.run([*CMD, "bashguard"], env=env, input=json.dumps(payload),
                                capture_output=True, check=False, text=True, timeout=60)
             self.assertIn("MEMORY.md", r.stdout + r.stderr, "a write past the scan cap still draws the guard")
+
+
+class OutOfTime(unittest.TestCase):
+    def test_a_check_that_cannot_finish_refuses_the_command(self):
+        def decide(*_, **__):
+            try:                                # a catch-all on the way must not turn it into a pass
+                re.match(r"(a+)+b", "a" * 60)   # hours, all of it inside one call into C
+            except Exception:  # noqa: BLE001
+                pass
+            return None, False
+        payload = {"tool_name": "Bash", "tool_input": {"command": "ls"}}
+        with mock.patch.object(hooks.bashguard, "decide", decide), mock.patch.object(hooks, "SHELL_SECONDS", 0.2), \
+                mock.patch.object(hooks.adapters, "read_payload", lambda: payload), \
+                mock.patch.object(hooks.adapters, "emit", lambda _p, msg, blocking, _v: (msg, blocking)):
+            msg, blocking = hooks._shell()
+        self.assertTrue(blocking)
+        self.assertIn("0.2 seconds", msg)
+
+    def test_the_limit_ends_before_the_host_gives_up(self):
+        host = next(t for _, verb, t in claude_code.PRE_TOOL if verb == "bashguard")
+        self.assertLessEqual(hooks.SHELL_SECONDS, host - 1.5)
 
 
 if __name__ == "__main__":

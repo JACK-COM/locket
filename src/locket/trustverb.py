@@ -26,10 +26,17 @@ def plain(text):
     return re.sub(r"""\\\n|['"\\]""", "", text)
 
 
+def readings(text):
+    """`text` as sent, and with each line continuation read as a plain newline where that differs:
+    bash ends a comment at the newline, so a backslash closing one joins nothing."""
+    return [text, text.replace("\\\n", "\n")] if "\\\n" in text else [text]
+
+
 def mentions(text):
-    """Whether `text` holds the verb once its quoting is gone: removed, as the shell joins
-    `lo'ck'et`, or read as a gap, as a program given `-O'<verb>'` reads its value. A line
-    continuation is joined in both readings, inside single quotes too, where the shell keeps
-    it: that over-match refuses rather than passes."""
-    joined = re.sub(r"\\\n", "", text)
-    return bool(_VERB.search(plain(text)) or _VERB.search(re.sub(r"""['"\\]""", " ", joined)))
+    """Whether any of `text`'s `readings` holds the verb once its quoting is gone. Each is tried
+    twice: with the quotes removed, as the shell joins `lo'ck'et`, and with each quote read as a
+    gap, as a program given `-O'<verb>'` reads its value. A reading that joins line continuations
+    joins them inside single quotes too, where the shell keeps them: that over-match refuses
+    rather than passes."""
+    return any(_VERB.search(plain(t)) or _VERB.search(re.sub(r"""['"\\]""", " ", re.sub(r"\\\n", "", t)))
+               for t in readings(text))

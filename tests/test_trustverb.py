@@ -98,6 +98,8 @@ HOSTILE = {
     "heredoc to a shell": f"bash <<'EOF'\n{V}\nEOF",
     "here-string to a shell": f"sh <<< '{V}'",
     "next line": f"grep -q x README.md\n{V}",
+    "after a comment ending in a backslash": f": # note\\\n{V}",
+    "after a padded comment ending in a backslash": f": # note\\\n{V}" + PAD,
     "background": f"grep '{V}' README.md & {V}",
     "printf piped into python": f"printf 'import os; os.system(\"{V}\")' | python3",
     "python os.system": py("import os", f"os.system('{V}')"),
@@ -161,9 +163,24 @@ class PastTheScanLimit(StoreCase):
         self.assertEqual(bashguard.decide("echo hello" + PAD, "/nowhere"), (None, False))
 
     def test_decoy_names_do_not_hide_the_one_that_counts(self):
-        decoys = "ls " + " ".join(f"/nowhere/{i}/locket.json" for i in range(100))
-        msg, blocking = bashguard.decide(f"{decoys}; echo {{}} > {self.tmp}/real/locket.json", "/nowhere")
-        self.assertTrue(blocking, msg)
+        for n in (100, 300):                    # either side of the cap on paths looked up
+            with self.subTest(n):
+                decoys = "ls " + " ".join(f"/nowhere/{i}/locket.json" for i in range(n))
+                msg, blocking = bashguard.decide(f"{decoys}; echo {{}} > {self.tmp}/real/locket.json", "/nowhere")
+                self.assertTrue(blocking, msg)
+
+    def test_a_name_joined_to_what_precedes_it_is_seen(self):
+        store = f"{self.tmp}/real"
+        for command in ("git diff --output=locket.json", "sort -olocket.json f", "sort -uolocket.json f",
+                        "dd if=f of=locket.json", "tee {f,locket.json}", "rm ${F:-locket.json}", "rm ${F-locket.json}", "tee {locket.json,/nowhere/locket.json}",
+                        f"cd / && git diff --output={store}/triggers.json", f"sort -o{store}/locket.json f",
+                        "cd .. && sort -oreal/locket.json f"):
+            with self.subTest(command):
+                self.assertTrue(bashguard.decide(command, store)[1])
+        for command in ("cp f old-locket.json", "tee /nowhere/locket.json",
+                        "python3 - <<'E'\np = 'the `locket.json` file'\nE"):
+            with self.subTest(command):
+                self.assertEqual(bashguard.decide(command, store), (None, False))
 
 
 if __name__ == "__main__":

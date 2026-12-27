@@ -267,6 +267,14 @@ class ReadingConfig(StoreCase):
         self.assertIn("file-reading tool", msg)
         self.assertNotIn("This write", msg)
 
+    def test_a_comment_ending_in_a_backslash_does_not_swallow_the_next_line(self):
+        """bash ends a comment at the newline, backslash or not, so a `cd` after one still runs."""
+        store = (self.tmp / "s").resolve(); store.mkdir()
+        (store / manifest.MANIFEST).write_text("{}\n")
+        for before in ("", ": # note\n", ": # note\\\n"):
+            with self.subTest(before=before):
+                self.assertTrue(bashguard.decide(f"{before}cd {store}\ncp a {manifest.MANIFEST}", "/")[1])
+
     def test_a_write_inside_a_heredoc_is_refused(self):
         """bash runs `$(...)` and backticks in the body of a heredoc whose delimiter is
         unquoted, so a read that carries one hides a write. The trust verb inside such a
@@ -297,6 +305,18 @@ class ReadingConfig(StoreCase):
                 self.assertTrue(bashguard.decide(f"cat > {notes} <<EOF\n{nested}\nEOF", str(self.tmp))[1])
 
 
+class HiddenSubstitution(unittest.TestCase):
+    def test_every_spelling_of_a_substitution_in_a_heredoc_body_is_code(self):
+        """The body bash expands is read as code however it spells the substitution; the same
+        body under a quoted delimiter is data."""
+        verb = "locket trust x"
+        for body in (f"$({verb})", f"$\\\n({verb})", f"$\\\n\\\n({verb})", f"${{ {verb}; }}", f"${{|{verb}; }}",
+                     f"$\\\n{{ {verb}; }}"):
+            with self.subTest(body=body):
+                self.assertTrue(bashguard.decide(f"cat <<EOF\n{body}\nEOF", "/tmp")[1])
+                self.assertEqual(bashguard.decide(f"cat <<'EOF'\n{body}\nEOF", "/tmp"), (None, False))
+
+
 class ReadsOnly(unittest.TestCase):
     """What `reads_only` passes is what a changed-config refusal lets through, so every
     reader, every git read and every way out of the list is pinned here."""
@@ -304,14 +324,45 @@ class ReadsOnly(unittest.TestCase):
     PASSES = ("cat f", "git -C . diff -- f", "git show HEAD:f", "git diff --no-ext-diff", "cat < f",
               "cat f | jq .", "grep x f 2>&1", "grep x f 2>/dev/null", "cat f > /dev/null",
               "cat f || true", "ls f && echo hi", "cat f >&2", "cat f <<'EOF'\nplain\nEOF", "echo x; true", "true",
-              "cat f 2>&1|jq .")
+              "cat f 2>&1|jq .", "cat $HOME/f", 'cat "${HOME}/f" | grep "a$"', "grep 'a$' *.md", "grep a\\|b f",
+              "git diff -- '*.py'", "git log --format='%h {}'", "jq '.a | {b}' f", "[ -f f ] && cat f",
+              "cat f; echo $? $#", 'test -f "$HOME/f" && cat f', 'git -C "${HOME}/x" diff -- f', 'grep "a$|b/$x" f',
+              'grep "a\\"b" f', "<<- E cat f\nx\nE")
     REFUSED = ("git diff --ext", "git diff --output=x", "git diff --ou=x", "git -c k=v diff", "git",
                "less f", "xxd f", "cat f\nrm x", 'cat a; "rm" b', "cat f | tee o", "cat $(echo f)",
                "cat f |& tee x", "cat f # ; rm x", "cat f > o", "cat f &> /dev/null", "cat f 2>/dev/nullx",
                "cat f >> /dev/null2", "echo x > f", "cat <<EOF\n$(rm x)\nEOF", "cat <<'EOF'\n`rm x`\nEOF",
                "cat f\r", "cat <(rm x)",
                "cat f >&2'g'", 'cat f >&2"g"', "cat f >&2\\g", "cat f >&2$X", "cat f >&2~", "cat f >&2*",
-               "cat f >&2{a,b}", "cat f >/dev/null'x'", "cat f >/dev/null$X", "cat f >/dev/null~", "echo x >&3")
+               "cat f >&2{a,b}", "cat f >/dev/null'x'", "cat f >/dev/null$X", "cat f >/dev/null~", "echo x >&3",
+               # bash deletes a backslash-newline, joining what looked like two words
+               'cat f "$\\\n(rm x)"', "cat <<EOF\n$\\\n(rm x)\nEOF", "git diff -\\\n-output=x",
+               'cat f "${ rm x; }"', 'cat f "${|rm x; }"', "cat <<EOF\n${ rm x; }\nEOF",    # bash 5.3
+               # an argument the shell still expands can become the writing flag
+               "git diff $'--output=x'", 'git diff $"--output=x"', "git diff {--output=x,y}",
+               "git diff ${X---output=x}", "git diff $X",
+               # bash ends a word at a space, a tab or a newline only, so these write a file
+               "cat f >&2\x0bz", "cat f >&2\xa0", "cat f >&2\u2028z", "cat f >/dev/null\x0bz", "cat f >\x0b/dev/null",
+               # a quote inside a comment, `$'...'` and a quoted separator each hide where a command ends
+               "cat f # '\ncp a f #'", "cat f $'\\'' ; cp a f #'", "git diff --no-index ';' cat --output=f",
+               # `-v` evaluates a subscript, however it is quoted
+               "test -v 'a[$''(rm x)]' f", "[ -v a\\[\\$\\(rm\\ x\\)\\] ] f", "[ {-v,'a[0]'} ]",
+               # an expansion that runs its value
+               "echo ${x:='$''(rm x)'} ${x@P} f", "echo $[x] f", 'echo "$[x]" f', "cat <<EOF\n${x@P}\nEOF",
+               # a brace or a glob the shell turns into a flag
+               "git -C {.,-c,core.fsmonitor=x} status", "git diff --[o]utput=f", "git diff --o*", "git -C $X status",
+               # read right, refused anyway: no task needs it
+               "grep \\; f", "cat f;<f cat", "git diff <&cat --output=f",
+               # an unfinished escape or quote is refused, never read past
+               "cat f \\", "cat f 'x", 'cat f "x', 'cat f $"x"',
+               # `?` globs as `*` does, a brace can build `-v`, and `-R` is refused with it
+               "git diff --?utput=f", "test {-v,'a[0]'} f", "test -R f",
+               # `$_` is the last command's final word, which quoting does not stop from being a flag
+               'true --output=x; git diff "$_"', 'true -v; test "$_" f', 'git -C "$X" status', 'git -C "$HOME" status',
+               'git -C "$HOME/x" diff "$_"', 'git diff "-$HOME/x"',
+               # zsh runs a command held in a subscript, a `-t` operand or a `$~name` value
+               "test -t 'path[$''(rm x)1]' f", "echo 'path[$''(rm x)1]'; echo $PATH[$_] f",
+               'cat "$x[1]" f', "echo $#x[1] f", "echo $?[1] f", "echo '*(e:rm x:)'; cat $~_ f")
 
     def test_the_table(self):
         for cmd in self.PASSES:

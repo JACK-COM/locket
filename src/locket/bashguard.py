@@ -9,9 +9,8 @@ Bash for file edits, for memory stores only.
 """
 import os
 import re
-import shlex
 from pathlib import Path
-from typing import NamedTuple, Optional
+from typing import NamedTuple, Optional, Union
 
 import corpora
 import fsio
@@ -148,8 +147,26 @@ def bash_write_decision(command, cwd, autonomous=False):
     return None, False
 
 
-_CONFIG_WORD = re.compile(r"[^\s;&|<>()]*(?:" + "|".join(re.escape(n) for n in gate.CONFIG_NAMES) + r")\b",
-                          re.IGNORECASE)
+_CONFIG_NAME = re.compile("(?:" + "|".join(re.escape(n) for n in gate.CONFIG_NAMES) + r")\b", re.IGNORECASE)
+# ⚠ Match a word from its start only, here and in `_PATHLIKE`: tried from every letter, one long word
+# took a minute, and a host whose hook times out runs the command unchecked
+_CONFIG_WORD = re.compile(r"(?<![^\s;&|<>()])[^\s;&|<>()]*" + _CONFIG_NAME.pattern, re.IGNORECASE)
+
+# what can join a path to what comes before it: `--output=f`, `of=f`, `{a,f}`, `${X:-f}`. A backtick
+# joins nothing, and refusing one stops edits to Markdown that names the file
+_PATH_JOINT = re.compile(r"\$\{\w+:?[-+=?]|[^\w./~`-]")
+
+
+def _paths_in(word):
+    """Every path ending in a configuration file's name that `word` may hand a command: the word
+    itself, what follows each joining character, and what follows a one-letter flag (`-of`,
+    `-uof`), whose value may start at any letter of its first directory."""
+    starts = [0] + [m.end() for m in _PATH_JOINT.finditer(word)]
+    ends = [(m.start(), m.end()) for m in _CONFIG_NAME.finditer(word)]
+    if re.match(r"-[^-]", word):
+        slash = word.find("/")
+        starts += range(2, (slash if 0 <= slash < ends[0][0] else ends[0][0]) + 1)
+    return (word[a:b] for at, b in ends for a in starts if a <= at)
 
 
 def shell_store_config(command, cwd):
@@ -157,16 +174,20 @@ def shell_store_config(command, cwd):
     read as the shell would resolve it, else None. Whether a command writes a file
     cannot be read off its text in general, so a command naming one is refused unless
     `reads_only` can show it reads."""
-    for i, m in enumerate(_CONFIG_WORD.finditer(command[:fsio.MAX_SCAN])):
-        tok = m.group(0)
-        if i >= 100:
-            return "a store", tok           # a hundred decoys never buy the next name a pass
-        bases = [""] if tok.startswith(("/", "~", "$HOME", "${HOME}")) else shellwrites.cd_targets(command, cwd, m.start())
-        for b in bases:
-            path = shellwrites.expand_home(tok) if not b else str(Path(b) / tok)
-            hit = gate.store_config(path)
-            if hit is not None:
-                return hit
+    seen: set[str] = set()
+    for m in _CONFIG_WORD.finditer(command[:fsio.MAX_SCAN]):
+        for tok in _paths_in(m.group(0)):
+            absolute = tok.startswith(("/", "~", "$HOME", "${HOME}"))
+            for b in [""] if absolute else shellwrites.cd_targets(command, cwd, m.start()):
+                path = shellwrites.expand_home(tok) if absolute else str(Path(b) / tok)
+                if path in seen:
+                    continue
+                if len(seen) >= 200:
+                    return "a store", tok       # decoys never buy the next name a pass
+                seen.add(path)
+                hit = gate.store_config(path)
+                if hit is not None:
+                    return hit
     return None
 
 
@@ -184,10 +205,10 @@ CONFIG_READERS = frozenset("cat head tail nl grep egrep fgrep wc diff cmp comm l
 _GIT_READS = frozenset("diff log show status blame".split())
 
 # `2>&1`, `>&2` and `2>/dev/null`: a stream joined to stdout or stderr, or discarded. An agent
-# adds these by habit, and none writes a file. The match must end at whitespace, a separator
-# or the end: bash joins a quote, `$`, `~`, `*` or `{` to the word, so `>&2'g'` writes file `2g`.
-# `&>`, `>|` and fds above 2 are not matched, so stay refused.
-_HARMLESS_REDIRECT = re.compile(r"(?<![\w&>|])[0-9]?>(?:&[12]|\s*/dev/null)(?=[\s;&|)]|$)")
+# adds these by habit, and none writes a file. The match must end at a space, a tab, a newline,
+# a separator or the end: bash joins a quote, `$`, `~`, `*`, `{` or any other whitespace to the
+# word, so `>&2'g'` writes file `2g`. `&>`, `>|` and fds above 2 are not matched, so stay refused.
+_HARMLESS_REDIRECT = re.compile(r"(?<![\w&>|])[0-9]?>(?:&[12]|[ \t]*/dev/null)(?=[ \t\n;&|)]|\Z)")
 
 # `|| true` and `; echo done` read nothing and write nothing
 _NO_OP_WORDS = frozenset("true false echo".split())
@@ -195,6 +216,83 @@ _NO_OP_WORDS = frozenset("true false echo".split())
 
 # git takes any unique prefix of a long option, so `--ou` is `--output` and `--ext` is `--ext-diff`
 _GIT_WRITING_FLAG = re.compile(r"--(?:ou|ext)")
+
+
+class _Word(NamedTuple):
+    text: str                   # with its quotes and backslashes resolved
+    quoted: bool                # some part was quoted
+    spreads: bool               # a variable, or an unquoted brace or glob: the shell decides what it becomes
+
+
+_SEPARATOR, _INPUT = ";", "<"
+
+# Every `$` but a plain one: `$NAME`, `${NAME}`, a special such as `$?`, or a `$` that ends a word or
+# a pattern. The rest can run a command: `$(cmd)`, `$[expr]`, `${ cmd; }`, `${x@P}`, `${x:=y}`, and
+# zsh's `$name[subscript]` and `$~name`, which run one held in a value
+_RUNNING_DOLLAR = re.compile(r"""\$(?!(?:\w+|\{\w+\}|[?!@*$#-])(?![\w\[])|[\s"'\\/.,|)%]|\Z)""", re.ASCII)
+
+# `<<-`, `<<<`, `<<` or `<`, each read whole
+_INPUT_MARK = re.compile(r"<<<|<<-|<<?")
+
+
+def _words(text: str) -> Optional[list[Union[_Word, str]]]:
+    """`text` as a list of `_Word`, `_SEPARATOR` and `_INPUT`, or None when any of it is outside
+    the plain shell read here. ⚠ Never use shlex for this: it takes a quoted `';'` for a
+    separator, `$'\\''` for two quotes, and a quote inside a comment for one that opens a string,
+    and each of those passed a hidden write."""
+    out: list[Union[_Word, str]] = []
+    cur: Optional[list[str]] = None         # the word being read, None between words
+    quoted, spreads, i, n = False, False, 0, len(text)
+    while i <= n:
+        c = text[i] if i < n else "\n"
+        if c in " \t\n;&|()<":          # bash ends a word at these alone, never at other whitespace
+            if cur is not None:
+                out.append(_Word("".join(cur), quoted, spreads))
+                cur, quoted, spreads = None, False, False
+            if c == "<":
+                start = i
+                i += len(_INPUT_MARK.findall(text[i:i + 3])[0])
+                if text[i:i + 1] in tuple("<;&|()") or text[start - 1:start] in tuple(";&|()"):
+                    return None             # run together with a separator, it is refused unread
+                out.append(_INPUT)
+                continue
+            if c not in " \t" and i < n:
+                out.append(_SEPARATOR)
+            i += 1
+            continue
+        if cur is None:
+            if c == "#":
+                return None                 # a comment, whose quotes and separators mean nothing
+            cur = []
+        if c == "$" and (_RUNNING_DOLLAR.match(text, i) or text[i + 1:i + 2] in ("'", '"')):
+            return None
+        if c == "\\":
+            if i + 1 >= n:
+                return None
+            cur.append(text[i + 1])
+            quoted, i = True, i + 2
+        elif c == "'":
+            end = text.find("'", i + 1)
+            if end < 0:
+                return None
+            cur.append(text[i + 1:end])
+            quoted, i = True, end + 1
+        elif c == '"':
+            quoted, i = True, i + 1
+            while text[i:i + 1] != '"':
+                if i >= n or _RUNNING_DOLLAR.match(text, i):
+                    return None
+                # `"$HOME/..."` opens with a slash, so it can never turn into a flag
+                spreads |= text[i] == "$" and bool(cur or not text.startswith(("$HOME/", "${HOME}/"), i))
+                i += text[i] == "\\"        # what a backslash escapes is kept, whether or not it is
+                cur.append(text[i:i + 1])
+                i += 1
+            i += 1
+        else:
+            spreads |= c in "${*?["
+            cur.append(c)
+            i += 1
+    return out
 
 
 def reads_only(command):
@@ -206,47 +304,52 @@ def reads_only(command):
     # Checked on the raw command: bash runs `$(...)` in the body of a heredoc whose
     # delimiter is unquoted, so stripping bodies first would pass a write hidden there.
     # A quoted body holding one is refused too, deliberately: one check, failing closed.
-    # `\r` is whitespace to shlex and part of a word to bash, so the two would split differently
-    if any(t in command for t in ("`", "$(", "<(", "\r")):
+    # bash deletes a backslash-newline, joining what reads here as two words into a flag or `$(`.
+    if any(t in command for t in ("<(", "\r", "\\\n")) or _SUBSTITUTION.search(command):
+        return False
+    if any(not d.quoted and _RUNNING_DOLLAR.search(d.body(command)) for d in shellscan.heredocs(command)):
         return False
     text = shellscan.strip_heredocs(command)
     # a redirect of a stream to another or to /dev/null writes no file
     text = _HARMLESS_REDIRECT.sub(" ", text)
     if ">" in text:
         return False
-    text = text.replace("\\\n", " ").replace("\n", " ; ")    # a newline ends a command, as `;` does
-    lex = shlex.shlex(text, posix=True, punctuation_chars=True)
-    # no comments: a `#` read as one would swallow every command after it on the joined line
-    lex.whitespace_split, lex.commenters = True, ""
-    try:
-        toks = list(lex)
-    except ValueError:
+    words = _words(text)
+    if words is None:
         return False
-    word, skip = None, False
-    for t in toks:
-        if t and set(t) <= set(";&|()"):
-            word, skip = None, False            # a separator ends the command, whatever came before
-        elif skip:
+    name, skip = None, False
+    for w in words:
+        if isinstance(w, str):
+            if w == _SEPARATOR:
+                name, skip = None, False        # it ends the command, whatever came before
+            else:
+                skip = True                     # an input file, a heredoc's delimiter or a here-string
+        elif w.quoted and w.text and set(w.text) <= set(";&|()"):
+            return False                        # `\;` ends no command, though it reads like one that does
+        elif skip and not (name == "git" and w.spreads):
             skip = False
-        elif t in ("<", "<<", "<<-", "<<<"):
-            skip = True                         # an input file, a heredoc's delimiter or a here-string
-        elif word is None:
-            if "=" in t or "/" in t or t not in CONFIG_READERS | _NO_OP_WORDS | {"git"}:
+        elif name is None:
+            if "=" in w.text or "/" in w.text or w.text not in CONFIG_READERS | _NO_OP_WORDS | {"git"}:
                 return False
-            word = t
-        elif word == "git":
-            if t == "-C":
+            name = w.text
+        # each can turn into a flag that writes or runs something: `{--output=x,y}`, `--o*`, `-C {.,-c,...}`
+        elif w.spreads and name.startswith(("git", "test", "[")):
+            return False
+        elif name == "git":
+            if w.text == "-C":
                 skip = True                     # the work tree to read in
-            elif t in _GIT_READS:
-                word = "git " + t
+            elif w.text in _GIT_READS:
+                name = "git " + w.text
             else:
                 return False
-        elif word.startswith("git ") and _GIT_WRITING_FLAG.match(t):
+        elif name.startswith("git ") and _GIT_WRITING_FLAG.match(w.text):
             return False
-    return word != "git"
+        elif name in ("test", "[") and w.text in ("-v", "-R", "-t"):
+            return False                        # it evaluates the subscript in `a[$(cmd)]`, quoted or not
+    return name != "git"
 
 
-_PATHLIKE = re.compile(r"""[^\s'"<>;&|()]+\.(?:md|csv)\b""")
+_PATHLIKE = re.compile(r"""(?<![^\s'"<>;&|()])[^\s'"<>;&|()]+\.(?:md|csv)\b""")
 
 
 def registry_named(text):
@@ -301,19 +404,19 @@ def oversized_decision(command, cwd):
 class Shell(NamedTuple):
     """One Bash call as every rule reads it."""
     command: str                # as sent
-    bare: str                   # shell code only (heredoc bodies and comments gone), quotes removed
+    bare: list[str]             # each way bash may read the shell code (`trustverb.readings`), quotes removed
     cwd: Optional[str]
     autonomous: bool
 
 
 def code_text(command):
     """`shellscan.command_text`, plus the body of each heredoc whose delimiter is unquoted,
-    from its first `$(` or backtick to its end: bash runs a substitution before feeding the
+    from its first substitution to its end: bash runs a substitution before feeding the
     body to anything, so a name inside one is code to every rule that refuses by name, while
     the prose before the first one stays data."""
     tails = []
     for d in shellscan.heredocs(command):
-        body = d.body(command)
+        body = d.body(command).replace("\\\n", "")      # joined first, as bash does
         if not d.quoted and (m := _SUBSTITUTION.search(body)):
             tails.append(body[m.start():])
     return "\n".join([shellscan.command_text(command)] + tails)
@@ -322,8 +425,8 @@ def code_text(command):
 # ⚠ Never close a span at a matching `)` or backtick: a `)` inside quotes, a comment or a
 # case pattern, and an escaped or nested backtick, each fooled a paren-counting matcher into
 # ending early and leaving a command bash runs outside the span. Running to the body's end
-# over-includes, which only refuses more.
-_SUBSTITUTION = re.compile(r"\$\(|`")
+# over-includes, which only refuses more. `${ cmd; }` and `${| cmd; }` are bash 5.3's.
+_SUBSTITUTION = re.compile(r"\$\(|\$\{[\s|]|`")
 
 
 def _trust_verb(sh):
@@ -348,7 +451,7 @@ SHELL_REGISTRY_REFUSAL = (
 
 
 def _store_config(sh):
-    cfg = shell_store_config(sh.bare, sh.cwd)
+    cfg = next(filter(None, (shell_store_config(b, sh.cwd) for b in sh.bare)), None)
     if cfg is None or reads_only(sh.command):
         return None
     return SHELL_CONFIG_REFUSAL.format(name=cfg[1], store=cfg[0]), True
@@ -357,7 +460,7 @@ def _store_config(sh):
 def _registry(sh):
     # A shell command naming the registry is refused whether or not it writes: no
     # agent task needs the file, and a write to it would grant trust.
-    p = registry_named(sh.bare)
+    p = next(filter(None, map(registry_named, sh.bare)), None)
     return None if p is None else (SHELL_REGISTRY_REFUSAL.format(reg=p), True)
 
 
@@ -382,7 +485,7 @@ def decide(command, cwd, autonomous=False):
     MAX_SCAN goes to `oversized_decision` instead of the rules."""
     if len(command) > fsio.MAX_SCAN:
         return oversized_decision(command, cwd)
-    sh = Shell(command, trustverb.plain(code_text(command)), cwd, autonomous)
+    sh = Shell(command, [trustverb.plain(t) for t in trustverb.readings(code_text(command))], cwd, autonomous)
     for rule in RULES:
         d = rule(sh)
         if d is not None:

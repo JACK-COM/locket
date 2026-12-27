@@ -93,11 +93,12 @@ def patch_input(patch, cwd):
 
 
 def native(payload, tool, ti):
-    """A patch, native or through the shell, becomes the Write or Edit it amounts to."""
+    """A patch, native or through the shell, becomes the Write or Edit it amounts to. One sent
+    through the shell keeps its command as `_shell`, since more can follow the patch."""
     if tool == "apply_patch" or (tool == "Bash" and APPLY_PATCH_CMD.match(str(ti.get("command", "")))):
         edit = patch_input(str(ti.get("command", "")), payload.get("cwd"))
         if edit:
-            return edit
+            return (edit[0], dict(edit[1], _shell=ti["command"])) if tool == "Bash" else edit
     return tool, ti
 
 
@@ -204,7 +205,7 @@ def trust_status(timeout=20, version=""):
 
     def kill():
         try:
-            os.killpg(p.pid, 9) if hasattr(os, "killpg") else p.kill()
+            os.killpg(p.pid, 9)
         except OSError:
             pass
     timer = threading.Timer(timeout, kill)

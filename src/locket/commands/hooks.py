@@ -3,7 +3,9 @@ each, never for manual use), the trigger hook, and the usage ledger's SessionEnd
 with the reports a person reads off the last two.
 """
 import os
+import signal
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import adapters
@@ -29,19 +31,52 @@ def _write():
     return 0 if payload is None else hook_mode(payload)
 
 
+# Under the 5 seconds `adapters/claude_code.py` gives the shell guard, with room for Python to start
+SHELL_SECONDS = 3.0
+SHELL_TOO_SLOW = ("Locket could not finish checking this command in {s:g} seconds, so it is refused unchecked. "
+                  "Split it, and write long text with Write or Edit. If the command is short, the machine is "
+                  "busy: run it again.")
+
+
+class _OutOfTime(BaseException):
+    """Past every `except Exception` between the check and `_shell`."""
+
+
+@contextmanager
+def _limit(seconds):
+    """Raises `_OutOfTime` in the block after `seconds`. A host runs the command once its hook times
+    out, so a check that cannot finish has to end in a refusal here. Main thread only."""
+    def stop(*_):
+        raise _OutOfTime
+    before = signal.signal(signal.SIGALRM, stop)
+    signal.setitimer(signal.ITIMER_REAL, seconds, 0.2)      # again, should a finalizer swallow the first
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
 def _shell():
     """PreToolUse on Bash: the writes the write gate never sees."""
     payload = adapters.read_payload()
-    if payload is not None and payload["tool_name"] in ("Write", "Edit"):
-        return hook_mode(payload)           # a Codex patch sent through the shell
-    if payload is None or payload["tool_name"] != "Bash":
+    if payload is None:
+        return 0
+    # a Codex patch sent through the shell is an edit, and the command around it is still a command
+    patch = payload["tool_name"] in ("Write", "Edit")
+    if not patch and payload["tool_name"] != "Bash":
         return 0
     try:
-        msg, blocking = bashguard.decide(str(payload["tool_input"].get("command", "")), payload.get("cwd"),
-                                         autonomous=os.environ.get("CLAUDE_AUTONOMOUS") == "1")
+        with _limit(SHELL_SECONDS):
+            msg, blocking = bashguard.decide(str(payload["tool_input"].get("_shell" if patch else "command", "")), payload.get("cwd"),
+                                             autonomous=os.environ.get("CLAUDE_AUTONOMOUS") == "1")
+    except _OutOfTime:
+        msg, blocking = SHELL_TOO_SLOW.format(s=SHELL_SECONDS), True
     except Exception as e:  # noqa: BLE001  a guardrail must never break the shell
         health.health_error("bashguard", "decision", e)
-        return 0
+        msg, blocking = None, False
+    if patch and not blocking:
+        return hook_mode(payload)
     return adapters.emit(payload, msg, blocking, "bashguard")
 
 

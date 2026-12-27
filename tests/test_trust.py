@@ -144,6 +144,13 @@ class TrustNeedsAPerson(Scratch):
         r = self.run_locket("bashguard", payload=self.bash(f"echo x > {self.registry}"))
         self.assertIn("locket trust", r.stdout + r.stderr)
 
+    def test_a_command_after_a_shell_patch_is_checked(self):
+        patch = "apply_patch <<'P'\n*** Begin Patch\n*** Add File: a.txt\n+x\n*** End Patch\nP\n"
+        for tail, refused in ((f"echo x > {self.registry}", True), ("ls", False)):
+            with self.subTest(tail):
+                r = self.run_locket("bashguard", payload=dict(self.bash(patch + tail), turn_id="t"))
+                self.assertEqual("locket trust" in r.stdout + r.stderr, refused, r.stdout + r.stderr)
+
 
     def as_person(self, *args):
         """Run `locket *args` on a pty and type `yes` at its prompt, as a person would."""
