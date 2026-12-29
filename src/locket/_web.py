@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/web.py (c1d38e9) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/web.py (a624286) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """web: the one HTTP client the Panoply's pieces use, bounded so a hostile or slow server
 cannot hold a piece, redirect it somewhere it was not sent, or walk it into this machine's
 own network.
@@ -119,9 +119,12 @@ def ollama_base(raw: str) -> str:
     client cannot dial, becomes this machine's loopback. One it cannot read comes back as
     it was, for the request to refuse."""
     s = raw.strip().strip("\"'").strip()
+    if s == "ollama.com":                              # ollama's own exception
+        return "https://ollama.com"
     bare = "://" not in s
-    if s.count(":") > 1 and bare and not s.startswith("["):
-        s = f"[{s.rstrip('/')}]"                       # an IPv6 address on its own, as ollama takes it
+    host, sep, path = s.partition("/")
+    if bare and host.count(":") > 1 and not host.startswith("["):
+        s = f"[{host}]{sep}{path}"                     # an IPv6 address on its own, as ollama takes it
     try:
         u = urlparse(f"http://{s}" if bare else s)
         host, port = u.hostname or "127.0.0.1", u.port or (11434 if bare else None)
@@ -467,7 +470,8 @@ def _selftest() -> None:
     for raw, want in (("localhost:11434", "http://localhost:11434"), ("0.0.0.0", "http://127.0.0.1:11434"),
                       ("gpu-box", "http://gpu-box:11434"), (":8080", "http://127.0.0.1:8080"),
                       ("", "http://127.0.0.1:11434"), (' "0.0.0.0:8080/" ', "http://127.0.0.1:8080"),
-                      ("::1", "http://[::1]:11434"), ("[::]:8080", "http://[::1]:8080"),
+                      ("::1/", "http://[::1]:11434"), ("h:1/a:b", "http://h:1/a:b"),
+                      ("ollama.com", "https://ollama.com"), ("[::]:8080", "http://[::1]:8080"),
                       ("http://gpu-box", "http://gpu-box"), ("https://h.example/ollama/", "https://h.example/ollama"),
                       ("http://127.0.0.1:11434", "http://127.0.0.1:11434"), ("h:port", "h:port")):
         assert ollama_base(raw) == want, (raw, ollama_base(raw))

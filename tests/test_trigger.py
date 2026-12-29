@@ -7,6 +7,7 @@ from pathlib import Path
 
 from tests.harness import fixture_env
 
+import gate
 import manifest
 import paths
 import trigger as tg
@@ -345,7 +346,7 @@ class SubagentTranscript(unittest.TestCase):
         return tg._seen({"transcript_path": str(self.parent), **kw}, None, self.PAT)
 
     def test_a_subagent_reads_its_own_transcript(self):
-        self.assertEqual(tg._own_transcript({"transcript_path": str(self.parent), "agent_id": "a1b2"}),
+        self.assertEqual(gate.own_transcript({"transcript_path": str(self.parent), "agent_id": "a1b2"}),
                          str(self.child))
         self.assertFalse(self._seen(agent_id="a1b2"), "the parent's load silenced the subagent")
 
@@ -354,7 +355,7 @@ class SubagentTranscript(unittest.TestCase):
         self.assertTrue(self._seen(agent_id="a1b2"))
 
     def test_the_main_session_reads_its_transcript(self):
-        self.assertEqual(tg._own_transcript({"transcript_path": str(self.parent)}), str(self.parent))
+        self.assertEqual(gate.own_transcript({"transcript_path": str(self.parent)}), str(self.parent))
         self.assertTrue(self._seen())
 
     def test_a_missing_subagent_transcript_fires(self):
@@ -364,7 +365,7 @@ class SubagentTranscript(unittest.TestCase):
         nested = Path(self._tmp.name) / "sess" / "subagents" / "workflows" / "wf_1" / "agent-w9.jsonl"
         nested.parent.mkdir(parents=True)
         nested.write_text('{"type":"user","message":"other work"}\n')
-        self.assertEqual(tg._own_transcript({"transcript_path": str(self.parent), "agent_id": "w9"}),
+        self.assertEqual(gate.own_transcript({"transcript_path": str(self.parent), "agent_id": "w9"}),
                          str(nested))
         self.assertFalse(self._seen(agent_id="w9"), "the parent's load silenced the workflow agent")
         nested.write_text(self.LOAD)
@@ -372,15 +373,15 @@ class SubagentTranscript(unittest.TestCase):
 
     def test_an_odd_agent_id_never_reads_the_parent(self):
         for bad in ("../x", "a/b", "*", "a" * 300):
-            self.assertNotEqual(tg._own_transcript({"transcript_path": str(self.parent), "agent_id": bad}),
+            self.assertNotEqual(gate.own_transcript({"transcript_path": str(self.parent), "agent_id": bad}),
                                 str(self.parent), repr(bad))
             self.assertFalse(self._seen(agent_id=bad), repr(bad))
 
     def test_a_payload_with_no_usable_agent_id_reads_the_parent(self):
         for none in ("", 7, None):
-            self.assertEqual(tg._own_transcript({"transcript_path": str(self.parent), "agent_id": none}),
+            self.assertEqual(gate.own_transcript({"transcript_path": str(self.parent), "agent_id": none}),
                              str(self.parent), repr(none))
-        self.assertEqual(tg._own_transcript({"transcript_path": 7, "agent_id": "a1b2"}), 7)
+        self.assertEqual(gate.own_transcript({"transcript_path": 7, "agent_id": "a1b2"}), 7)
 
 
 class FireLog(unittest.TestCase):

@@ -39,6 +39,7 @@ from pathlib import Path
 
 import hosts
 import fsio
+import gate
 import health
 import manifest
 import paths
@@ -216,34 +217,11 @@ def _transcript_has(path, pattern):
         return False
 
 
-def _own_transcript(payload):
-    """The transcript of whoever made the call. Claude Code hands a subagent's hook the
-    parent's `transcript_path` plus the subagent's `agent_id`, and keeps the subagent's own
-    transcript at `<parent without .jsonl>/subagents/agent-<agent_id>.jsonl`, or one level
-    down under `subagents/workflows/<run>/` for a workflow's agent. Reading the parent there
-    would let a skill the parent loaded silence the row in a subagent that never loaded it.
-    A missing subagent file reads as "not yet", so the row fires: a fork, whose transcript
-    points at the parent's context rather than copying it, hears a row again for that reason."""
-    path, agent = payload["transcript_path"], payload.get("agent_id")
-    if not (isinstance(path, str) and isinstance(agent, str) and agent):
-        return path
-    base = Path(path).with_suffix("") / "subagents"
-    name = f"agent-{agent}.jsonl"
-    own = base / name
-    try:
-        if not own.exists() and (base / "workflows").is_dir():
-            # the name is joined, never globbed, so an id is never read as a pattern
-            own = next((d / name for d in (base / "workflows").iterdir() if (d / name).is_file()), own)
-    except OSError:
-        pass                # an unreadable folder leaves the flat path, which reads as "not yet"
-    return str(own)
-
-
 def _seen(payload, host, pattern):
     """Whether this session already carries `pattern`: its transcript where the host hands
     one, else whichever record the sending host keeps."""
     if payload.get("transcript_path"):
-        return _transcript_has(_own_transcript(payload), pattern)
+        return _transcript_has(gate.own_transcript(payload), pattern)
     return adapters.sender(payload).seen(payload, host, pattern)
 
 

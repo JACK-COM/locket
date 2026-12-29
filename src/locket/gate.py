@@ -351,8 +351,68 @@ def _locket_verb(toks):
     return toks[0].lstrip("-") if toks else ""
 
 
+def own_transcript(payload):
+    """The transcript of whoever made the call. Claude Code hands a subagent's hook the
+    parent's `transcript_path` plus the subagent's `agent_id`, and keeps the subagent's own
+    transcript at `<parent without .jsonl>/subagents/agent-<agent_id>.jsonl`, or one level
+    down under `subagents/workflows/<run>/` for a workflow's agent. The path comes back
+    whether or not the file is there, and to both callers a missing file means "not yet".
+    A trigger row reads it in place of the parent's, or a skill only the parent loaded would
+    silence the row in the subagent; so a fork, whose transcript points at the parent's
+    context rather than copying it, hears a row again. The write gate reads it as well as
+    the parent's (`_subagent_asked`)."""
+    path, agent = payload["transcript_path"], payload.get("agent_id")
+    if not (isinstance(path, str) and isinstance(agent, str) and agent):
+        return path
+    base = Path(path).with_suffix("") / "subagents"
+    name = f"agent-{agent}.jsonl"
+    own = base / name
+    try:
+        if not own.exists() and (base / "workflows").is_dir():
+            # the name is joined, never globbed, so an id is never read as a pattern
+            own = next((d / name for d in (base / "workflows").iterdir() if (d / name).is_file()), own)
+    except OSError:
+        pass                # an unreadable folder leaves the flat path
+    return str(own)
+
+
 def memfind_asked(transcript):
-    """True where this session has actually run memfind, as opposed to naming it.
+    """True where this session has run memfind, or where its transcript cannot say.
+
+    Fails open three ways, because a false negative here has no escape hatch: the
+    write gate runs on Write and Edit, which carry no `MEMWRITE-OK` equivalent, so
+    a session wrongly judged not to have asked cannot clear the gate by asking. An
+    absent or unreadable transcript reads as asked. So does one whose lines carry
+    the marker but expose no message content `_runs_in` recognises, which is what
+    a changed transcript schema looks like from in here.
+    """
+    if not transcript:
+        return True
+    try:
+        return _runs_in(transcript) is not False
+    except OSError:
+        return True
+
+
+def _subagent_asked(payload):
+    """True only where the call came from a subagent whose own transcript shows a run. It adds
+    to the parent's answer, so it never fails open: whatever goes wrong here is no evidence of
+    a search, and an exception let out would pass the write. Only a regular file is opened,
+    since a FIFO would hold the hook past its time limit, which passes the write too; a link
+    to one is followed, because Claude Code links some subagent transcripts."""
+    try:
+        own = own_transcript(payload)
+        if own == payload["transcript_path"] or not Path(own).is_file():
+            return False
+        return _runs_in(own) is True
+    except Exception:  # noqa: BLE001  the parent's answer stands
+        return False
+
+
+def _runs_in(transcript):
+    """Whether `transcript` holds a call that RUNS memfind, as opposed to naming it: True,
+    False, or None where lines carry the marker in a shape this function cannot read.
+    Raises OSError where the file cannot be read.
 
     A session reasoning about the tool mentions its filename constantly, and
     treating a mention as an invocation silences the gate on exactly the sessions
@@ -365,46 +425,36 @@ def memfind_asked(transcript):
     satisfy the gate from the Read's own result line. Reading a file that quotes an
     invocation is not invoking it.
 
-    Fails open three ways, because a false negative here has no escape hatch: the
-    write gate runs on Write and Edit, which carry no `MEMWRITE-OK` equivalent, so
-    a session wrongly judged not to have asked cannot clear the gate by asking. An
-    absent or unreadable transcript reads as asked. So does one whose lines carry
-    the marker but expose no message content this parser recognises, which is what
-    a changed transcript schema looks like from in here. ⚠ Recognising the SCHEMA
-    is the fail-open test, not finding a Bash block: a line naming the script in
-    prose is a shape this function understands perfectly and must answer no to.
+    ⚠ Recognising the SCHEMA is what separates None from False, not finding a Bash
+    block: a line naming the script in prose is a shape this function understands
+    perfectly and must answer no to.
     """
-    if not transcript:
-        return True
     seen_marker = parsed = False
-    try:
-        with open(transcript, "rb") as f:
-            for line in f:
-                if (b"memfind.py" not in line and b"locket" not in line) or b"toolUseResult" in line:
+    with open(transcript, "rb") as f:
+        for line in f:
+            if (b"memfind.py" not in line and b"locket" not in line) or b"toolUseResult" in line:
+                continue
+            seen_marker = True
+            try:
+                rec = json.loads(line)
+            except (json.JSONDecodeError, ValueError):
+                continue
+            if rec.get("type") == "response_item" and isinstance(rec.get("payload"), dict):
+                parsed = True               # a Codex rollout line
+                if _rollout_runs_memfind(rec["payload"]):
+                    return True
+                continue
+            content = ((rec.get("message") or {}).get("content")) or []
+            if not isinstance(content, list) or not content:
+                continue
+            parsed = True
+            for block in content:
+                if not isinstance(block, dict) or block.get("name") != "Bash":
                     continue
-                seen_marker = True
-                try:
-                    rec = json.loads(line)
-                except (json.JSONDecodeError, ValueError):
-                    continue
-                if rec.get("type") == "response_item" and isinstance(rec.get("payload"), dict):
-                    parsed = True               # a Codex rollout line
-                    if _rollout_runs_memfind(rec["payload"]):
-                        return True
-                    continue
-                content = ((rec.get("message") or {}).get("content")) or []
-                if not isinstance(content, list) or not content:
-                    continue
-                parsed = True
-                for block in content:
-                    if not isinstance(block, dict) or block.get("name") != "Bash":
-                        continue
-                    cmd = (block.get("input") or {}).get("command")
-                    if isinstance(cmd, str) and runs_memfind(cmd):
-                        return True
-    except OSError:
-        return True
-    return seen_marker and not parsed
+                cmd = (block.get("input") or {}).get("command")
+                if isinstance(cmd, str) and runs_memfind(cmd):
+                    return True
+    return None if seen_marker and not parsed else False
 
 
 def _rollout_runs_memfind(item):
@@ -510,14 +560,15 @@ def session_asked(payload):
     """Has THIS session run memfind, whichever host produced the payload.
 
     A host that hands the hook a `transcript_path` (Claude Code, Codex) is read
-    from it; otherwise the sending adapter's `asked` answers (Hermes reads its
-    `state.db` by `session_id`). With neither source the answer is
-    yes, which is fail-open by design and the reason `locket status` reports
-    whether the gate is armed on this host: a gate that cannot see the session
-    must not block it, and must not pretend it looked.
+    from it, and a subagent passes on its parent's search or its own. Otherwise
+    the sending adapter's `asked` answers (Hermes reads its `state.db` by
+    `session_id`). With neither source the answer is yes, which is fail-open by
+    design and the reason `locket status` reports whether the gate is armed on
+    this host: a gate that cannot see the session must not block it, and must
+    not pretend it looked.
     """
     if payload.get("transcript_path"):
-        return memfind_asked(payload.get("transcript_path"))
+        return memfind_asked(payload["transcript_path"]) or _subagent_asked(payload)
     if payload.get("_host") == "mcp":       # the server lives the session and keeps count
         return bool(payload.get("_asked"))
     import adapters                         # above this layer; loaded by every hook already

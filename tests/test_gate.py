@@ -372,6 +372,93 @@ class QuestionGate(StoreCase):
         shutil.rmtree(d, ignore_errors=True)
 
 
+class SubagentSearch(unittest.TestCase):
+    """A subagent's hook carries the parent's `transcript_path`, so the gate reads the
+    subagent's own transcript too. That second read may only add a search it can see."""
+    RUN = ('{"message":{"content":[{"type":"tool_use","name":"Bash",'
+           '"input":{"command":"locket find \\"x\\" council"}}]}}\n')
+    TALK = '{"message":{"content":[{"type":"text","text":"locket find ranks owners"}]}}\n'
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.parent = Path(tmp.name) / "sess.jsonl"
+        self.parent.write_text(self.TALK)
+        self.agents = self.parent.with_suffix("") / "subagents"
+        self.agents.mkdir(parents=True)
+
+    def asked(self, agent_id, own=None):
+        if own is not None:
+            (self.agents / f"agent-{agent_id}.jsonl").write_text(own)
+        return gate.session_asked({"transcript_path": str(self.parent), "agent_id": agent_id})
+
+    def test_its_own_search_counts(self):
+        self.assertTrue(self.asked("a1", self.RUN))
+
+    def test_a_workflow_agents_own_search_counts(self):
+        nested = self.agents / "workflows" / "wf_1"
+        nested.mkdir(parents=True)
+        (nested / "agent-w1.jsonl").write_text(self.RUN)
+        self.assertTrue(self.asked("w1"))
+
+    def test_the_parents_search_still_counts(self):
+        self.parent.write_text(self.RUN)
+        self.assertTrue(self.asked("a1", self.TALK))
+        self.assertTrue(self.asked("nofile"))
+
+    def test_naming_the_search_does_not_count(self):
+        self.assertFalse(self.asked("a1", self.TALK))
+
+    def test_another_agents_search_does_not_count(self):
+        self.asked("a1", self.RUN)
+        self.assertFalse(self.asked("b2", self.TALK))
+
+    def test_an_absent_file_is_no_evidence(self):
+        self.assertFalse(self.asked("nofile"))
+
+    def test_an_unreadable_file_is_no_evidence(self):
+        (self.agents / "agent-d1.jsonl").mkdir()        # opens as OSError, whoever runs the tests
+        self.assertFalse(self.asked("d1"))
+
+    def test_a_fifo_is_never_opened(self):
+        os.mkfifo(self.agents / "agent-f1.jsonl")
+        with mock.patch.object(gate, "_runs_in", return_value=False) as read:   # a real read would hang the suite
+            self.assertFalse(self.asked("f1"))
+        read.assert_called_once_with(str(self.parent))
+
+    def test_a_linked_transcript_counts(self):
+        real = self.parent.parent / "elsewhere.jsonl"
+        real.write_text(self.RUN)
+        (self.agents / "agent-l1.jsonl").symlink_to(real)
+        self.assertTrue(self.asked("l1"))
+
+    def test_nothing_raised_here_passes_the_write(self):
+        self.assertFalse(self.asked("deep", '{"locket":' + "[" * 200_000 + "\n"))
+        for bad in ("a\0b", "a\ud800"):
+            self.assertFalse(self.asked(bad), repr(bad))
+
+    def test_an_unknown_shape_is_no_evidence(self):
+        for own in ('{"envelope":{"args":{"cmd":"locket find q"}}}\n', '["locket find q"]\n',
+                    '{"message":"locket find q"}\n', "locket find q\n",
+                    '{"message":{"content":[{"name":"Bash","input":"locket find q"}]}}\n'):
+            self.assertFalse(self.asked("a1", own), own)
+
+    def test_an_odd_line_in_the_parent_never_refuses(self):
+        # Write and Edit cannot clear a wrong refusal, and the hook passes a check that raises
+        for odd in ('["locket"]', '{"message":"locket"}', '{"message":{"content":[{"name":"Bash","input":"locket"}]}}'):
+            self.parent.write_text(odd + "\n" + self.TALK)
+            try:
+                asked = self.asked("a1", self.TALK)
+            except AttributeError:
+                asked = True
+            self.assertTrue(asked, odd)
+
+    def test_the_main_sessions_transcript_is_read_once(self):
+        with mock.patch.object(gate, "_runs_in", wraps=gate._runs_in) as read:
+            self.assertFalse(gate.session_asked({"transcript_path": str(self.parent)}))
+        read.assert_called_once_with(str(self.parent))
+
+
 class ProjectNames(unittest.TestCase):
     """A new .md or .csv file in a project root takes a prefix from manifest.PROJECT_FILES
     or an exemption; anything else in a project root is refused, and nothing outside one."""

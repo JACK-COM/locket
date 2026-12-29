@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/embed.py (c1d38e9) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/embed.py (a624286) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """embed: the embedder ladder the Panoply's pieces share.
 
 Ranks text by meaning on whatever this machine can serve, in order: ollama as it
@@ -239,7 +239,7 @@ def _ollama_up(timeout=1.5):
     try:
         with _open(f"{OLLAMA}/api/tags", timeout):
             return True
-    except (urllib.error.URLError, OSError, ValueError):
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException):   # the last, a port that is no number
         return False
 
 
@@ -255,7 +255,8 @@ def _ollama_autostart():
     if not exe or url.scheme != "http" or url.hostname not in ("127.0.0.1", "localhost", "::1"):
         return False
     try:
-        subprocess.Popen([exe, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        # it listens where we dial: a bind-all OLLAMA_HOST passed on would open it to the network
+        subprocess.Popen([exe, "serve"], env={**os.environ, "OLLAMA_HOST": OLLAMA}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError:
         return False
