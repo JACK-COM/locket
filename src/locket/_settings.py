@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/settings.py (2031ce9) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/settings.py (c1d38e9) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """settings: the Panoply's one settings file, ~/.panoply/config.json.
 
 Holds the settings two or more pieces share at the top level, and each piece's overrides
@@ -212,7 +212,7 @@ def update(change, p=None):
             bak = p.with_name(p.name + ".bak")
             if bak.exists():                # an earlier copy is kept, never overwritten
                 bak = p.with_name(f"{p.name}.bak-{int(time.time())}")
-            bak.write_bytes(p.read_bytes())
+            fsio.write_bytes(bak, p.read_bytes(), mode=p.stat().st_mode & 0o777)
         write_json(p, new)
         return True
 
@@ -249,8 +249,11 @@ def _selftest():
             found = load()[1]
             assert len(found) == 1 and "gage" in found[0], "a piece-level languages section went unreported"
             path().write_text("{not json")
+            os.chmod(path(), 0o600)
             assert load()[0] == {} and unreadable(load()[1])
             assert update(lambda data, f: {"embed": {}}) and path().with_name("config.json.bak").read_text() == "{not json"
+            mode = path().with_name("config.json.bak").stat().st_mode & 0o777
+            assert mode == 0o600, f"the backup of a private file is {mode:o}"
             path().write_text("{again")
             assert update(lambda data, f: {"embed": {"model": "m"}}) and path().with_name("config.json.bak").read_text() == "{not json", \
                 "a second replace overwrote the first copy"

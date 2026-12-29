@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/web.py (bd78279) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/web.py (c1d38e9) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """web: the one HTTP client the Panoply's pieces use, bounded so a hostile or slow server
 cannot hold a piece, redirect it somewhere it was not sent, or walk it into this machine's
 own network.
@@ -110,6 +110,26 @@ def host_port(url: str) -> str:
     so a key confirmed for one port never goes to another. Stored, so its format is fixed."""
     _, host, port = origin(url)
     return f"{host}:{port or 0}"
+
+
+def ollama_base(raw: str) -> str:
+    """The address to dial for an OLLAMA_HOST in any form ollama itself accepts: with no
+    scheme it is http and port 11434, with one it keeps that scheme's port, and spaces,
+    quotes and a trailing slash go. A bind-all address, which a server listens on and a
+    client cannot dial, becomes this machine's loopback. One it cannot read comes back as
+    it was, for the request to refuse."""
+    s = raw.strip().strip("\"'").strip()
+    bare = "://" not in s
+    if s.count(":") > 1 and bare and not s.startswith("["):
+        s = f"[{s.rstrip('/')}]"                       # an IPv6 address on its own, as ollama takes it
+    try:
+        u = urlparse(f"http://{s}" if bare else s)
+        host, port = u.hostname or "127.0.0.1", u.port or (11434 if bare else None)
+    except ValueError:                                 # a port that is no number, a bracket left open
+        return raw
+    host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
+    host = f"[{host}]" if ":" in host else host
+    return f"{u.scheme}://{host}{f':{port}' if port else ''}{u.path.rstrip('/')}"
 
 
 def same_site(old: str, new: str) -> bool:
@@ -444,6 +464,13 @@ def _selftest() -> None:
                       ("ftp://h.example/", "h.example:0"), ("not a url", ":0"), ("", ":0"),
                       ("http://[::1]:11434", "::1:11434")):
         assert host_port(url) == want, (url, host_port(url))
+    for raw, want in (("localhost:11434", "http://localhost:11434"), ("0.0.0.0", "http://127.0.0.1:11434"),
+                      ("gpu-box", "http://gpu-box:11434"), (":8080", "http://127.0.0.1:8080"),
+                      ("", "http://127.0.0.1:11434"), (' "0.0.0.0:8080/" ', "http://127.0.0.1:8080"),
+                      ("::1", "http://[::1]:11434"), ("[::]:8080", "http://[::1]:8080"),
+                      ("http://gpu-box", "http://gpu-box"), ("https://h.example/ollama/", "https://h.example/ollama"),
+                      ("http://127.0.0.1:11434", "http://127.0.0.1:11434"), ("h:port", "h:port")):
+        assert ollama_base(raw) == want, (raw, ollama_base(raw))
     with mock.patch.dict(os.environ, {"PANOPLY_DEADLINE": str(time.time() + 5)}):
         assert 4 < (Deadline(60).left() or 0) <= 5 and 4 < (Deadline().left() or 0) <= 5
     with mock.patch.dict(os.environ, {"PANOPLY_DEADLINE": str(time.time() - 5)}):

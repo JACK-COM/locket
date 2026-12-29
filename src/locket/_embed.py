@@ -1,4 +1,4 @@
-# GENERATED from panoply-lib/embed.py (9cc2c1b) by sync.sh: edit the source and rerun sync.sh, never this copy.
+# GENERATED from panoply-lib/embed.py (c1d38e9) by sync.sh: edit the source and rerun sync.sh, never this copy.
 """embed: the embedder ladder the Panoply's pieces share.
 
 Ranks text by meaning on whatever this machine can serve, in order: ollama as it
@@ -47,7 +47,7 @@ except ImportError:
 
 # The shipped values; apply_config falls back to these, so they live in one place.
 SHIPPED = {"model": "embeddinggemma-2:270m", "ollama_host": "http://127.0.0.1:11434", "autostart": True}
-OLLAMA = os.environ.get("OLLAMA_HOST", SHIPPED["ollama_host"])
+OLLAMA = web.ollama_base(os.environ.get("OLLAMA_HOST") or SHIPPED["ollama_host"])
 MODEL = os.environ.get("MEMFIND_MODEL", SHIPPED["model"])   # needs ollama 0.36+
 # The same model in-process: its ONNX export run by onnxruntime, no server. It matches
 # ollama's bf16 tag at cosine 0.9999 and the default 4-bit tag at about 0.99, which
@@ -169,6 +169,8 @@ def apply_config(section=None):
         else:
             value = _find_venv() if key == "venv" else SHIPPED[key]
             src = "default"
+        if key == "ollama_host":            # `localhost:11434` is a form ollama takes and urllib does not
+            value = web.ollama_base(value)
         g[name] = value
         out[key] = (value, src)
     _ACTIVE = None
