@@ -141,7 +141,8 @@ class Claims(unittest.TestCase):
             "The write gate refuses every unsearched fork per session search rulings (`R.csv`, query `Area=a`).",
             # with no "the" it opens the sentence, and what follows "rulings" runs at most eight words
             "Deploy rulings freeze every Friday release and exceptions are rows in `R.csv`.",
-            "Rulings freeze every Friday release until an engineer signs and exceptions are rows in `R.csv`.",
+            "Rulings freeze every Friday release until engineers sign and exceptions are rows in `R.csv`.",
+            "Rulingsmiths freeze every Friday release and exceptions are rows in `R.csv`.",  # a longer word is no label
             # neither side crosses punctuation; `;always` has no space, which would end the sentence
             gate.format(","), gate.format(" since 2.4"), gate.format(" after 09:30"), gate.format(";always"),
             "The gate refuses forks (per session search rulings (`R.csv`, query `Area=a`)).",
