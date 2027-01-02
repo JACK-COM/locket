@@ -105,6 +105,59 @@ class Claims(unittest.TestCase):
         # a claim that happens to cite a file keeps its claim
         assert not claims.pointer_only("The write gate in memscan.py refuses a fork unless locket find ran earlier in the session.")
 
+    def test_a_label_naming_the_target_is_part_of_the_pointer(self):
+        for raw in (
+            "the query db slugs before spot check rulings (`REFERENCE-Rulings.csv`, query `Area=schema`), .",
+            "the store band guard rulings (`REFERENCE-Rulings.csv`, query `Area=alpine|frontend`).",
+            "the theme token colour contrast rulings (`R.csv`, query `Area=a`).",  # a word opening on "the" ends nothing
+            "The census before obligation rulings (`R.csv`, query `Area=a`), the measure detection not only defects rulings (`R.csv`, query `Area=b`).",
+            "Rulings and verified claims for the guide content model are rows in `REFERENCE-Rulings.csv` (query `Area=guides`).",
+            "The hero-spec re-verification source ranking rulings are rows in `R.csv` (query `Area=a`).",
+            '`archive/ARCHIVE-Evidence.md` § *"Rates are stored, prices are served and overridable"*.',
+        ):
+            assert claims.pointer_only(" ".join(claims.strip(raw).split())), raw
+
+    def test_a_fact_beside_a_labelled_pointer_keeps_its_claim(self):
+        for raw in (
+            "The write gate refuses every unsearched fork, per the session search rulings (`R.csv`, query `Area=schema`).",
+            "A turbine overhaul takes the maker's flat-rate price first and the remaining rulings are rows in `R.csv`.",
+            "A turbine overhaul takes the maker's flat-rate price first and the remaining cases are rows in `R.csv`.",
+            "Deploys are frozen every Friday because the exceptions are rows in `R.csv`.",
+            'Maintenance becomes surveyed labour-hours per flight hour, per `archive/E.md` § *"Rates are stored"*.',
+            # an unquoted heading has no end to find, so the clause after it is read as a claim
+            "The inline-links rule in `prose.md` § Catalogue links shipped in July and cannot reach older records.",
+        ):
+            assert not claims.pointer_only(" ".join(claims.strip(raw).split())), raw
+
+    def test_each_bound_of_a_label_stops_it_before_a_fact(self):
+        # every sentence states a fact that loosening one bound of `_LABEL` would hide
+        gate = "The gate refuses forks{} per session search rulings (`R.csv`, query `Area=a`)."
+        freeze = "Rulings freeze Friday releases{} exceptions are rows in `R.csv`."
+        for raw in (
+            # the label opens at the nearest "the", only at a "the", and runs at most eight words
+            "The gate refuses unsearched forks per the session search rulings (`R.csv`, query `Area=a`).",
+            "Unsearched forks are refused by session search rulings (`R.csv`, query `Area=a`).",
+            "Staff breathe fumes whenever hangar doors stay rulings (`R.csv`, query `Area=a`).",
+            "The write gate refuses every unsearched fork per session search rulings (`R.csv`, query `Area=a`).",
+            # with no "the" it opens the sentence, and what follows "rulings" runs at most eight words
+            "Deploy rulings freeze every Friday release and exceptions are rows in `R.csv`.",
+            "Rulings freeze every Friday release until an engineer signs and exceptions are rows in `R.csv`.",
+            # neither side crosses punctuation; `;always` has no space, which would end the sentence
+            gate.format(","), gate.format(" since 2.4"), gate.format(" after 09:30"), gate.format(";always"),
+            "The gate refuses forks (per session search rulings (`R.csv`, query `Area=a`)).",
+            "The gate refuses a) and b) per session search rulings (`R.csv`, query `Area=a`).",
+            freeze.format(", and"), freeze.format(" since 2.4 and"), freeze.format(" after 09:30 and"),
+            freeze.format(";otherwise"), freeze.format(" (most"), freeze.format(" a) and"),
+            # the target is a CSV, and the first form also needs its k=v query
+            "The gate refuses unsearched forks per session search rulings (`notes.md`, query `Area=a`).",
+            "The gate refuses unsearched forks per session search rulings (`R.csv`).",
+            "Rulings on surveyed turbine overhaul prices are rows in `prices.md`.",
+            # a quoted heading belongs to a markdown file, and ends at its closing quote
+            'The lease in `lease.pdf` § *"Tenant pays hangar utilities and nightly ramp fees"*.',
+            '`E.md` § *"Rates are stored"* but hangar insurance quotes still arrive by phone as "estimates".',
+        ):
+            assert not claims.pointer_only(" ".join(claims.strip(raw).split())), raw
+
     def test_score_against(self):
         docs = DOCS
         ranked = claims.score_against("The default execution path is the dossier pipeline run interactively.", docs)

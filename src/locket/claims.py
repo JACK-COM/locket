@@ -211,6 +211,20 @@ def cross_file_pairs(docs: dict[str, str], floor: float = PAIR_FLOOR,
 _TARGET = re.compile(r"""https?://\S+|[\w~./-]*\.(?:md|csv|jsonl?|py|sh|txt|toml|ya?ml|pdf)\b|(?<![\w/])[~.]?/[\w./-]+|\b[\w.-]+/(?=\s|$)|\b\w+=[\w.-]+""", re.I)
 
 
+# What a pointer calls its target, lowercased, in the three forms that name one:
+# `the X rulings (F.csv, query k=v)`, `[the X] rulings [Y] are rows in F.csv` and
+# `F.md § "X"`. Without `the X`, `rulings` opens the sentence. X and Y stop at 8 words,
+# which fits every X and 57 of the 62 Ys in 14 stores: a longer run stays a claim, since
+# it may be a fact. An unquoted `§` heading has no end to find, and a subject other than
+# `rulings` no edge, so taking either hid whole facts.
+_LABEL = re.compile(r"""
+    (?:\bthe\s(?:(?!the\b)[^\s,;:.()]+\s){1,8}?|^)rulings?\b\s*
+      (?:\((?=\s*[\w~./-]+\.csv\b[\s,]*(?:query\s+)?\w+=)
+        |(?:[^\s,;:.()]+\s){0,8}?are\srows\sin\s(?=[\w~./-]+\.csv\b))
+  | (?<=\.md)\s*§\s*"[^"]*"
+""", re.X)
+
+
 _REDIRECT = re.compile(r"(?:see|cf\.?|composes)\s")   # a verb whose object is the reference
 
 
@@ -218,17 +232,17 @@ def pointer_only(sentence: str) -> bool:
     """True where a sentence's payload is a cross-reference, not a claim.
 
     The criterion: an opening redirect ("See X", "Composes Y"), or a sentence naming a
-    reference target that is no longer a claim once the target is removed, by
-    the same MIN_TOKENS floor `claims` uses. These repeat across files by design
-    and are the noise floor of `audit`. It replaced a closed list of opening
-    phrases, under which a pointer worded any other way paired as a fork.
+    reference target that is no longer a claim once the target and the label naming it
+    (`_LABEL`) are removed, by the same MIN_TOKENS floor `claims` uses. There, a fact of
+    MIN_TOKENS or more outside both keeps the sentence a claim. Pointers repeat across
+    files by design and are the noise floor of `audit`.
     """
     s = sentence.lower().lstrip("-* ")
     if _REDIRECT.match(s):
         return True
     if not _TARGET.search(s):
         return False
-    return len(tokens(_TARGET.sub(" ", s))) < MIN_TOKENS
+    return len(tokens(_TARGET.sub(" ", _LABEL.sub(" ", s)))) < MIN_TOKENS
 
 
 class ClaimIndex:
